@@ -1,10 +1,10 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ExamMatrixTable from './components/ExamMatrixTable';
 import SelectionScreen from './components/SelectionScreen';
 import LoginScreen from './components/LoginScreen';
-import PasswordModal from './components/PasswordModal';
-import { Shuffle } from 'lucide-react';
+import GeminiKeyModal from './components/GeminiKeyModal';
+import { KeyRound, LogOut, Shuffle } from 'lucide-react';
 import { 
   allGradesData, 
   allGradesChemistryData, 
@@ -53,13 +53,27 @@ const toRoman = (num: number): string => {
     return result;
 };
 
+interface ApiRequestError extends Error {
+  status?: number;
+  code?: string;
+}
+
+const maskApiKeyDisplay = (apiKey: string): string => {
+  if (apiKey.length <= 10) return '••••••••';
+  return `${apiKey.slice(0, 6)}••••••${apiKey.slice(-4)}`;
+};
+
 const callGeminiApi = async (
   endpoint: '/api/gemini/generate' | '/api/gemini/translate',
-  prompt: string
+  prompt: string,
+  userApiKey: string
 ): Promise<string> => {
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Gemini-Api-Key': userApiKey,
+    },
     body: JSON.stringify({ prompt }),
   });
 
@@ -69,16 +83,22 @@ const callGeminiApi = async (
       payload && typeof payload.error === 'string' && payload.error.trim()
         ? payload.error
         : `Lỗi máy chủ (${response.status}). Vui lòng thử lại.`;
-    throw new Error(serverMessage);
+    const err = new Error(serverMessage) as ApiRequestError;
+    err.status = response.status;
+    err.code = typeof payload?.code === 'string' ? payload.code : undefined;
+    throw err;
   }
 
   return typeof payload?.text === 'string' ? payload.text : '';
 };
 
 const App: React.FC = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState(() => localStorage.getItem('app_authenticated') === 'true');
-  const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('is_admin') === 'true');
-  
+  // Strictly in-memory personal Gemini API key (never stored in localStorage or server DB)
+  const [userApiKey, setUserApiKey] = useState<string | null>(null);
+  const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
+  const [entryNotice, setEntryNotice] = useState<string | null>(null);
+  const [isGeminiKeyModalOpen, setIsGeminiKeyModalOpen] = useState<boolean>(false);
+
   const [matrixData, setMatrixData] = useState<Topic[] | null>(null);
   const [matrixTotals, setMatrixTotals] = useState<MatrixTotals | null>(null);
   const [scoreConfig, setScoreConfig] = useState<ScoreConfig | null>(null);
@@ -101,21 +121,31 @@ const App: React.FC = () => {
   const [displayLanguage, setDisplayLanguage] = useState<'bilingual' | 'vi' | 'en'>('bilingual');
   
   const [isGeneratingDocx, setIsGeneratingDocx] = useState<boolean>(false);
-  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
-  const handleLoginSuccess = (isAdminLogin: boolean) => {
-    localStorage.setItem('app_authenticated', 'true');
-    setIsAuthenticated(true);
-    if (isAdminLogin) {
-      localStorage.setItem('is_admin', 'true');
-      setIsAdmin(true);
+  // Clean up legacy localStorage auth flags from older versions
+  useEffect(() => {
+    try {
+      localStorage.removeItem('app_authenticated');
+      localStorage.removeItem('is_admin');
+      localStorage.removeItem('app_custom_password');
+    } catch {
+      // Ignore storage access errors in restricted iframes
     }
+  }, []);
+
+  const handleApiKeyVerified = (apiKey: string) => {
+    setUserApiKey(apiKey);
+    setHasEnteredApp(true);
+    setEntryNotice(null);
+    setGenerationError(null);
   };
 
-  const handlePasswordChange = (newPassword: string) => {
-    localStorage.setItem('app_custom_password', newPassword);
-    setIsPasswordModalOpen(false);
-    alert('Đã cập nhật mật khẩu thành công!');
+  const handleExitAndClearKey = () => {
+    setUserApiKey(null);
+    setHasEnteredApp(false);
+    setIsGeminiKeyModalOpen(false);
+    setGenerationError(null);
+    setEntryNotice('Đã xóa Gemini API Key khỏi phiên làm việc hiện tại.');
   };
 
   const calculateAllTotals = (data: Topic[]): MatrixTotals => {
@@ -836,6 +866,11 @@ const App: React.FC = () => {
 
   const handleGenerateTest = async () => {
     if (!matrixData || !selectedGrade || !scoreConfig || !matrixTotals) return;
+    if (!userApiKey) {
+      setGenerationError('Bạn phải nhập Gemini API Key cá nhân của riêng mình trước khi tạo đề.');
+      setIsGeminiKeyModalOpen(true);
+      return;
+    }
     setIsGeneratingTest(true);
     setGenerationError(null);
     try {
@@ -1424,7 +1459,7 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
             : `Đang tạo đề ${i + 1}/${numberOfTestsToGenerate}...`
         );
         const tfPlan = generateDynamicTfPlan(i, numTfQuestions);
-        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan));
+        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan), userApiKey);
 
         // 1. Trích xuất bảng đáp án từ khối JSON nếu có
         let parsedKey: ParsedAnswers | null = null;
@@ -1524,6 +1559,15 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
 
     } catch (error) {
       console.error("Error generating test:", error);
+      const apiErr = error as ApiRequestError;
+      if (
+        apiErr?.status === 401 ||
+        apiErr?.code === 'USER_API_KEY_REQUIRED' ||
+        apiErr?.code === 'API_KEY_INVALID' ||
+        apiErr?.code === 'PERMISSION_DENIED'
+      ) {
+        setIsGeminiKeyModalOpen(true);
+      }
       const errMsg = error instanceof Error && error.message ? error.message : "Đã có lỗi xảy ra. Vui lòng thử lại.";
       setGenerationError(errMsg);
     } finally {
@@ -1551,7 +1595,13 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
 --- HTML CẦN DỊCH ---
 ${sourceContent}`;
 
-    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt);
+    if (!userApiKey) {
+      const err = new Error('Bạn phải nhập Gemini API Key cá nhân trước khi dịch đề.') as ApiRequestError;
+      err.status = 401;
+      err.code = 'USER_API_KEY_REQUIRED';
+      throw err;
+    }
+    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt, userApiKey);
 
     let cleanTranslatedHtml = (responseText || "")
       .replace(/```json_answers[\s\S]*?```/gi, '')
@@ -1618,6 +1668,11 @@ ${sourceContent}`;
     targetLang: 'en' | 'vi',
     nextDisplayMode: 'bilingual' | 'vi' | 'en' = targetLang
   ) => {
+    if (!userApiKey) {
+      setGenerationError('Bạn phải nhập Gemini API Key cá nhân của riêng mình trước khi dịch đề.');
+      setIsGeminiKeyModalOpen(true);
+      return;
+    }
     const sourceContent = targetLang === 'en'
       ? generatedTests[currentTestIndex]
       : generatedEnglishTests[currentTestIndex];
@@ -1638,6 +1693,15 @@ ${sourceContent}`;
         }
         setDisplayLanguage(nextDisplayMode);
     } catch (error) {
+        const apiErr = error as ApiRequestError;
+        if (
+          apiErr?.status === 401 ||
+          apiErr?.code === 'USER_API_KEY_REQUIRED' ||
+          apiErr?.code === 'API_KEY_INVALID' ||
+          apiErr?.code === 'PERMISSION_DENIED'
+        ) {
+          setIsGeminiKeyModalOpen(true);
+        }
         const errMsg = error instanceof Error && error.message
           ? error.message
           : (targetLang === 'en' ? "Lỗi dịch đề sang Tiếng Anh. Vui lòng thử lại." : "Lỗi dịch đề sang Tiếng Việt. Vui lòng thử lại.");
@@ -1893,7 +1957,77 @@ ${sourceContent}`;
       finally { setIsGeneratingDocx(false); }
   };
   
-  if (!isAuthenticated) return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+  if (!hasEnteredApp) {
+    return (
+      <LoginScreen
+        onApiKeyVerified={handleApiKeyVerified}
+        onContinueBrowseOnly={() => {
+          setHasEnteredApp(true);
+          setEntryNotice(null);
+        }}
+        noticeMessage={entryNotice}
+      />
+    );
+  }
+
+  const maskedKey = userApiKey ? maskApiKeyDisplay(userApiKey) : null;
+
+  const renderApiKeyBar = () => (
+    <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-2.5 shadow-2xs sticky top-0 z-30">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
+          <KeyRound className={`w-4 h-4 shrink-0 ${maskedKey ? 'text-emerald-600' : 'text-amber-600'}`} />
+          {maskedKey ? (
+            <span>
+              Đang dùng <strong>Gemini API Key cá nhân</strong>:{' '}
+              <span className="font-mono text-emerald-700 font-semibold">{maskedKey}</span>
+            </span>
+          ) : (
+            <span className="text-amber-800 font-medium">
+              Chưa nhập Gemini API Key cá nhân — cần nhập Key riêng của bạn mới có thể tạo đề
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setIsGeminiKeyModalOpen(true)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition ${
+              maskedKey
+                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                : 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-2xs'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>{maskedKey ? 'Đổi Gemini API Key' : 'Nhập Gemini API Key'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExitAndClearKey}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{maskedKey ? 'Xóa Key & Thoát' : 'Màn hình nhập Key'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderKeyModal = () =>
+    isGeminiKeyModalOpen ? (
+      <GeminiKeyModal
+        currentMaskedKey={maskedKey}
+        onSaveKey={(newKey) => {
+          setUserApiKey(newKey);
+          setGenerationError(null);
+        }}
+        onClearKey={() => setUserApiKey(null)}
+        onClose={() => setIsGeminiKeyModalOpen(false)}
+      />
+    ) : null;
 
   if (totalGeneratedTests > 0) {
     const viContent = generatedTests[currentTestIndex];
@@ -1905,7 +2039,10 @@ ${sourceContent}`;
           ? (enContent || viContent)
           : (viContent || enContent);
     return (
-      <div className="min-h-screen bg-gray-100 p-4 sm:p-6 lg:p-8">
+      <div className="min-h-screen bg-gray-100">
+        {renderApiKeyBar()}
+        {renderKeyModal()}
+        <div className="p-4 sm:p-6 lg:p-8">
         <style>{`
             .test-content-render {
               font-family: 'Times New Roman', Times, serif;
@@ -2059,15 +2196,26 @@ ${sourceContent}`;
           </main>
           <p className="mt-4 text-sm text-gray-500 italic text-center">* Mẹo: Bạn có thể Bôi đen toàn bộ nội dung đề thi trên và Paste vào Microsoft Word. Định dạng sẽ được giữ nguyên.</p>
         </div>
+        </div>
       </div>
     );
   }
 
-  if (!matrixData || !matrixTotals || !scoreConfig || !selectedGrade) return <SelectionScreen onGenerate={handleGenerateMatrix} />;
+  if (!matrixData || !matrixTotals || !scoreConfig || !selectedGrade) {
+    return (
+      <div className="min-h-screen bg-gray-100">
+        {renderApiKeyBar()}
+        {renderKeyModal()}
+        <SelectionScreen onGenerate={handleGenerateMatrix} />
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-gray-100 p-4 sm:p-6 lg:p-8">
-      {isPasswordModalOpen && <PasswordModal onClose={() => setIsPasswordModalOpen(false)} onSave={handlePasswordChange} />}
+    <div className="min-h-screen bg-gray-100">
+      {renderApiKeyBar()}
+      {renderKeyModal()}
+      <div className="p-4 sm:p-6 lg:p-8">
 
       <div className="max-w-7xl mx-auto bg-white rounded-lg shadow-lg p-6">
         <header className="flex flex-col sm:flex-row justify-between items-center mb-6 pb-4 border-b gap-4">
@@ -2124,6 +2272,7 @@ ${sourceContent}`;
         <main>
           <ExamMatrixTable data={matrixData} totals={matrixTotals} scoreConfig={scoreConfig} onCellChange={handleMatrixCellChange} />
         </main>
+      </div>
       </div>
     </div>
   );
