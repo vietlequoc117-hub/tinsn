@@ -1,10 +1,12 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ExamMatrixTable from './components/ExamMatrixTable';
 import SelectionScreen from './components/SelectionScreen';
 import LoginScreen from './components/LoginScreen';
-import PasswordModal from './components/PasswordModal';
-import { Shuffle } from 'lucide-react';
+import AdminTeacherModal from './components/AdminTeacherModal';
+import GeminiKeyModal from './components/GeminiKeyModal';
+import { KeyRound, LogOut, ShieldCheck, Shuffle, Users } from 'lucide-react';
+import type { PublicUserProfile } from './types/auth';
 import { 
   allGradesData, 
   allGradesChemistryData, 
@@ -53,13 +55,22 @@ const toRoman = (num: number): string => {
     return result;
 };
 
+interface ApiRequestError extends Error {
+  status?: number;
+  code?: string;
+}
+
 const callGeminiApi = async (
   endpoint: '/api/gemini/generate' | '/api/gemini/translate',
-  prompt: string
+  prompt: string,
+  authToken: string
 ): Promise<string> => {
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
     body: JSON.stringify({ prompt }),
   });
 
@@ -69,15 +80,19 @@ const callGeminiApi = async (
       payload && typeof payload.error === 'string' && payload.error.trim()
         ? payload.error
         : `Lỗi máy chủ (${response.status}). Vui lòng thử lại.`;
-    throw new Error(serverMessage);
+    const err = new Error(serverMessage) as ApiRequestError;
+    err.status = response.status;
+    err.code = typeof payload?.code === 'string' ? payload.code : undefined;
+    throw err;
   }
 
   return typeof payload?.text === 'string' ? payload.text : '';
 };
 
 const App: React.FC = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState(() => localStorage.getItem('app_authenticated') === 'true');
-  const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('is_admin') === 'true');
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<PublicUserProfile | null>(null);
+  const [sessionMessage, setSessionMessage] = useState<string | null>(null);
   
   const [matrixData, setMatrixData] = useState<Topic[] | null>(null);
   const [matrixTotals, setMatrixTotals] = useState<MatrixTotals | null>(null);
@@ -101,21 +116,48 @@ const App: React.FC = () => {
   const [displayLanguage, setDisplayLanguage] = useState<'bilingual' | 'vi' | 'en'>('bilingual');
   
   const [isGeneratingDocx, setIsGeneratingDocx] = useState<boolean>(false);
-  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const [isGeminiKeyModalOpen, setIsGeminiKeyModalOpen] = useState(false);
 
-  const handleLoginSuccess = (isAdminLogin: boolean) => {
-    localStorage.setItem('app_authenticated', 'true');
-    setIsAuthenticated(true);
-    if (isAdminLogin) {
-      localStorage.setItem('is_admin', 'true');
-      setIsAdmin(true);
+  // Remove any legacy localStorage auth flags from older versions
+  useEffect(() => {
+    try {
+      localStorage.removeItem('app_authenticated');
+      localStorage.removeItem('is_admin');
+      localStorage.removeItem('app_custom_password');
+    } catch {
+      // Ignore storage access errors in restricted iframes
+    }
+  }, []);
+
+  const handleLoginSuccess = (token: string, user: PublicUserProfile) => {
+    setAuthToken(token);
+    setCurrentUser(user);
+    setSessionMessage(null);
+    setGenerationError(null);
+    if (user.role === 'teacher' && !user.hasApiKey) {
+      setIsGeminiKeyModalOpen(true);
     }
   };
 
-  const handlePasswordChange = (newPassword: string) => {
-    localStorage.setItem('app_custom_password', newPassword);
-    setIsPasswordModalOpen(false);
-    alert('Đã cập nhật mật khẩu thành công!');
+  const handleLogout = (reason?: string) => {
+    setAuthToken(null);
+    setCurrentUser(null);
+    setIsAdminModalOpen(false);
+    setIsGeminiKeyModalOpen(false);
+    setMatrixData(null);
+    setMatrixTotals(null);
+    setScoreConfig(null);
+    setSelectedGrade(null);
+    setGeneratedTests([]);
+    setGeneratedEnglishTests([]);
+    setGeneratedAnswerKeys([]);
+    setGenerationError(null);
+    setSessionMessage(reason || null);
+  };
+
+  const handleSessionExpired = () => {
+    handleLogout('Phiên đăng nhập đã hết hạn hoặc tài khoản đã bị cập nhật. Vui lòng đăng nhập lại.');
   };
 
   const calculateAllTotals = (data: Topic[]): MatrixTotals => {
@@ -835,7 +877,12 @@ const App: React.FC = () => {
   };
 
   const handleGenerateTest = async () => {
-    if (!matrixData || !selectedGrade || !scoreConfig || !matrixTotals) return;
+    if (!matrixData || !selectedGrade || !scoreConfig || !matrixTotals || !authToken || !currentUser) return;
+    if (currentUser.role === 'teacher' && !currentUser.hasApiKey) {
+      setGenerationError('Bạn cần nhập Gemini API Key cá nhân trước khi tạo đề.');
+      setIsGeminiKeyModalOpen(true);
+      return;
+    }
     setIsGeneratingTest(true);
     setGenerationError(null);
     try {
@@ -1424,7 +1471,7 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
             : `Đang tạo đề ${i + 1}/${numberOfTestsToGenerate}...`
         );
         const tfPlan = generateDynamicTfPlan(i, numTfQuestions);
-        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan));
+        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan), authToken);
 
         // 1. Trích xuất bảng đáp án từ khối JSON nếu có
         let parsedKey: ParsedAnswers | null = null;
@@ -1524,6 +1571,14 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
 
     } catch (error) {
       console.error("Error generating test:", error);
+      const apiErr = error as ApiRequestError;
+      if (apiErr?.status === 401 || apiErr?.code === 'UNAUTHORIZED') {
+        handleSessionExpired();
+        return;
+      }
+      if (apiErr?.code === 'TEACHER_API_KEY_REQUIRED' || apiErr?.code === 'API_KEY_INVALID') {
+        setIsGeminiKeyModalOpen(true);
+      }
       const errMsg = error instanceof Error && error.message ? error.message : "Đã có lỗi xảy ra. Vui lòng thử lại.";
       setGenerationError(errMsg);
     } finally {
@@ -1551,7 +1606,13 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
 --- HTML CẦN DỊCH ---
 ${sourceContent}`;
 
-    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt);
+    if (!authToken) {
+      const err = new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.') as ApiRequestError;
+      err.status = 401;
+      err.code = 'UNAUTHORIZED';
+      throw err;
+    }
+    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt, authToken);
 
     let cleanTranslatedHtml = (responseText || "")
       .replace(/```json_answers[\s\S]*?```/gi, '')
@@ -1618,6 +1679,12 @@ ${sourceContent}`;
     targetLang: 'en' | 'vi',
     nextDisplayMode: 'bilingual' | 'vi' | 'en' = targetLang
   ) => {
+    if (!authToken || !currentUser) return;
+    if (currentUser.role === 'teacher' && !currentUser.hasApiKey) {
+      setGenerationError('Bạn cần nhập Gemini API Key cá nhân trước khi dịch đề.');
+      setIsGeminiKeyModalOpen(true);
+      return;
+    }
     const sourceContent = targetLang === 'en'
       ? generatedTests[currentTestIndex]
       : generatedEnglishTests[currentTestIndex];
@@ -1638,6 +1705,14 @@ ${sourceContent}`;
         }
         setDisplayLanguage(nextDisplayMode);
     } catch (error) {
+        const apiErr = error as ApiRequestError;
+        if (apiErr?.status === 401 || apiErr?.code === 'UNAUTHORIZED') {
+          handleSessionExpired();
+          return;
+        }
+        if (apiErr?.code === 'TEACHER_API_KEY_REQUIRED' || apiErr?.code === 'API_KEY_INVALID') {
+          setIsGeminiKeyModalOpen(true);
+        }
         const errMsg = error instanceof Error && error.message
           ? error.message
           : (targetLang === 'en' ? "Lỗi dịch đề sang Tiếng Anh. Vui lòng thử lại." : "Lỗi dịch đề sang Tiếng Việt. Vui lòng thử lại.");
@@ -1893,7 +1968,102 @@ ${sourceContent}`;
       finally { setIsGeneratingDocx(false); }
   };
   
-  if (!isAuthenticated) return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+  if (!authToken || !currentUser) {
+    return <LoginScreen onLoginSuccess={handleLoginSuccess} sessionMessage={sessionMessage} />;
+  }
+
+  const mustProvideGeminiKey = currentUser.role === 'teacher' && !currentUser.hasApiKey;
+
+  const renderAccountBar = () => (
+    <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-2.5 shadow-2xs sticky top-0 z-30">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1 shrink-0 ${
+              currentUser.role === 'admin'
+                ? 'bg-blue-100 text-blue-800'
+                : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            {currentUser.role === 'admin' && <ShieldCheck className="w-3.5 h-3.5" />}
+            {currentUser.role === 'admin' ? 'Admin' : 'Giáo viên'}
+          </span>
+          <div className="truncate text-sm">
+            <span className="font-semibold text-slate-800">{currentUser.name}</span>
+            <span className="text-slate-500 text-xs font-mono ml-2 hidden sm:inline">
+              ({currentUser.email})
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setIsGeminiKeyModalOpen(true)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition ${
+              mustProvideGeminiKey
+                ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                : currentUser.hasApiKey
+                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>
+              {mustProvideGeminiKey
+                ? 'Nhập Gemini API Key (Bắt buộc)'
+                : currentUser.hasApiKey
+                  ? `Gemini Key: ${currentUser.maskedApiKey}`
+                  : 'Gemini API Key (Mặc định)'}
+            </span>
+          </button>
+
+          {currentUser.role === 'admin' && (
+            <button
+              type="button"
+              onClick={() => setIsAdminModalOpen(true)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white flex items-center gap-1.5 transition shadow-2xs"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Quản lý Giáo viên</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => handleLogout()}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderModals = () => (
+    <>
+      {isAdminModalOpen && currentUser.role === 'admin' && (
+        <AdminTeacherModal
+          token={authToken}
+          onClose={() => setIsAdminModalOpen(false)}
+          onSessionExpired={handleSessionExpired}
+        />
+      )}
+      {(isGeminiKeyModalOpen || mustProvideGeminiKey) && (
+        <GeminiKeyModal
+          token={authToken}
+          user={currentUser}
+          required={mustProvideGeminiKey}
+          onClose={() => setIsGeminiKeyModalOpen(false)}
+          onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
+          onLogout={() => handleLogout()}
+          onSessionExpired={handleSessionExpired}
+        />
+      )}
+    </>
+  );
 
   if (totalGeneratedTests > 0) {
     const viContent = generatedTests[currentTestIndex];
@@ -1905,7 +2075,10 @@ ${sourceContent}`;
           ? (enContent || viContent)
           : (viContent || enContent);
     return (
-      <div className="min-h-screen bg-gray-100 p-4 sm:p-6 lg:p-8">
+      <div className="min-h-screen bg-gray-100">
+        {renderAccountBar()}
+        {renderModals()}
+        <div className="p-4 sm:p-6 lg:p-8">
         <style>{`
             .test-content-render {
               font-family: 'Times New Roman', Times, serif;
@@ -2059,15 +2232,26 @@ ${sourceContent}`;
           </main>
           <p className="mt-4 text-sm text-gray-500 italic text-center">* Mẹo: Bạn có thể Bôi đen toàn bộ nội dung đề thi trên và Paste vào Microsoft Word. Định dạng sẽ được giữ nguyên.</p>
         </div>
+        </div>
       </div>
     );
   }
 
-  if (!matrixData || !matrixTotals || !scoreConfig || !selectedGrade) return <SelectionScreen onGenerate={handleGenerateMatrix} />;
+  if (!matrixData || !matrixTotals || !scoreConfig || !selectedGrade) {
+    return (
+      <div className="min-h-screen bg-gray-100">
+        {renderAccountBar()}
+        {renderModals()}
+        <SelectionScreen onGenerate={handleGenerateMatrix} />
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-gray-100 p-4 sm:p-6 lg:p-8">
-      {isPasswordModalOpen && <PasswordModal onClose={() => setIsPasswordModalOpen(false)} onSave={handlePasswordChange} />}
+    <div className="min-h-screen bg-gray-100">
+      {renderAccountBar()}
+      {renderModals()}
+      <div className="p-4 sm:p-6 lg:p-8">
 
       <div className="max-w-7xl mx-auto bg-white rounded-lg shadow-lg p-6">
         <header className="flex flex-col sm:flex-row justify-between items-center mb-6 pb-4 border-b gap-4">
@@ -2124,6 +2308,7 @@ ${sourceContent}`;
         <main>
           <ExamMatrixTable data={matrixData} totals={matrixTotals} scoreConfig={scoreConfig} onCellChange={handleMatrixCellChange} />
         </main>
+      </div>
       </div>
     </div>
   );
