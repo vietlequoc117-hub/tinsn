@@ -1261,25 +1261,30 @@ Hãy tạo ĐỀ KIỂM TRA PHIÊN BẢN SỐ ${versionIndex + 1} tuân thủ ng
 
 ${competencyInstruction}
 
-3. **CHUẨN ĐỘNG TỪ TƯ DUY (Trang 25-29):**
+3. **CHUẨN ĐỘNG TỪ TƯ DUY & ĐỘ DÀI CÂU HỎI MẶC ĐỊNH THEO MỨC ĐỘ (BẮT BUỘC TUÂN THỦ NGHIÊM NGẶT):**
    - Sử dụng chính xác tập động từ mô tả mức độ cần đạt của Bộ GD&ĐT:
      + **BIẾT**: Biết được, Nhận biết được, Chỉ ra được, Thực hiện được (thao tác).
      + **HIỂU**: Diễn tả/Diễn đạt được, Mô tả được, Trình bày được, Phát biểu được, Nêu được, Hiểu được, Tìm hiểu được, Mô phỏng được, Biểu diễn được, Phân tích được, Đọc hiểu được, So sánh được, Đánh giá được.
      + **VẬN DỤNG**: Cắt được, Chuẩn bị được, Thể hiện được, Dùng được, Chạy thử được, Cài đặt được, Kết nối được, Khai thác được, Lắp ráp được, Xác định được, Chia được, Chọn được, Thiết lập được, Vận dụng được, Thực hiện được, Bảo vệ được, Hợp tác được, Kiểm thử được, Viết được (chương trình).
+   - **QUY ĐỊNH MẶC ĐỊNH ĐỘ DÀI NỘI DUNG CÂU HỎI THEO TỪNG MỨC ĐỘ (tính theo khổ A4, font Times New Roman 13pt, không tính khối mã nguồn/bảng số liệu nếu có):**
+     + **Mức BIẾT:** Đúng **1 dòng** (ngắn gọn, súc tích, khoảng 12–18 từ; hỏi trực diện, tuyệt đối không viết dài sang dòng thứ 2).
+     + **Mức HIỂU:** Đúng **2 dòng** (khoảng 25–38 từ; trình bày đủ dữ kiện/ngữ cảnh ngắn gọn để phân tích, so sánh hoặc suy luận).
+     + **Mức VẬN DỤNG:** Từ **2 đến 3 dòng** (khoảng 35–55 từ; nêu gọn gàng tình huống thực tiễn, thông số tính toán hoặc yêu cầu giải quyết vấn đề, tuyệt đối không viết lan man vượt quá 3 dòng).
+   - Áp dụng đồng nhất quy chuẩn độ dài này cho câu dẫn Phần I (Nhiều lựa chọn), câu hỏi Phần III (Trả lời ngắn) và từng ý phát biểu a), b), c), d) của Phần II (Đúng/Sai) theo đúng mức độ nhận thức tương ứng.
 
 4. **KỸ THUẬT BIÊN SOẠN CÂU HỎI D1 & D2 (Trang 6, 7, 8):**
    - **Đối với Câu hỏi D1 (Trắc nghiệm 4 lựa chọn - Trang 6, 7):**
      + *Độ dài số từ tương đồng:* 4 phương án A, B, C, D phải có số từ xấp xỉ nhau (ví dụ: 6-8 từ), không để phương án đúng quá dài hay quá ngắn so với các phương án nhiễu.
      + *Song hành ngữ pháp:* Tất cả các phương án phải cùng cấu trúc ngữ pháp (ví dụ: cùng bắt đầu bằng động từ hành động: *Xây dựng...*, *Tư vấn...*, *Thiết lập...*, *Nghiên cứu...*).
-     + *Câu dẫn chuẩn mực:* Gồm đầy đủ Chủ ngữ + Vị ngữ, dùng từ liên kết như *"trong hệ thống nào sau đây?"*, *"công việc chính nào sau đây?"* để nối mạch lạc tới các đáp án.
+     + *Câu dẫn chuẩn mực:* Gồm đầy đủ Chủ ngữ + Vị ngữ, dùng từ liên kết như *"trong hệ thống nào sau đây?"*, *"công việc chính nào sau đây?"* để nối mạch lạc tới các đáp án; tuân thủ nghiêm độ dài (Biết: 1 dòng; Hiểu: 2 dòng; Vận dụng: 2–3 dòng).
    - **Đối với Câu hỏi D2 (Trắc nghiệm Đúng/Sai từ Ngữ cảnh - Trang 8):**
-     + *Ngữ cảnh thực tế:* Đoạn văn dẫn (3-5 câu) mô tả chi tiết một tình huống thực tiễn (ví dụ: mô hình mạng máy tính công ty, cơ sở dữ liệu quản lý, hệ thống phản ứng hóa học công nghiệp, thí nghiệm quang điện, quy luật di truyền giống lúa, v.v.).
+     + *Ngữ cảnh thực tế:* Đoạn văn dẫn ngắn gọn (2–3 dòng) mô tả cô đọng một tình huống thực tiễn (ví dụ: mô hình mạng máy tính công ty, cơ sở dữ liệu quản lý, bài toán xử lý dữ liệu, v.v.).
      + *Từ liên kết (Anchor words):* Mỗi ý a), b), c), d) PHẢI chứa các từ khóa neo liên kết trực tiếp với các thực thể trong đoạn ngữ cảnh.
-     + *Phân tầng nhận thức:*
-       - Ý a (Biết): Nhận biết khái niệm liên kết trực tiếp với ngữ cảnh.
-       - Ý b (Hiểu): Phân tích đặc điểm/thông số kỹ thuật gắn với ngữ cảnh.
-       - Ý c (Hiểu/Vận dụng): Đưa ra tình huống mới trong bối cảnh và kiểm tra phương án giải quyết vấn đề.
-       - Ý d (Vận dụng): Đề xuất giải pháp kỹ thuật cụ thể để giải quyết trọn vẹn vấn đề thực tế.
+     + *Phân tầng nhận thức & độ dài từng ý:*
+       - Ý a (Biết – 1 dòng): Nhận biết khái niệm liên kết trực tiếp với ngữ cảnh.
+       - Ý b (Hiểu – 2 dòng): Phân tích đặc điểm/thông số kỹ thuật gắn với ngữ cảnh.
+       - Ý c (Hiểu/Vận dụng – 2 dòng): Đưa ra tình huống mới trong bối cảnh và kiểm tra phương án giải quyết vấn đề.
+       - Ý d (Vận dụng – 2 đến 3 dòng): Đề xuất giải pháp kỹ thuật cụ thể để giải quyết trọn vẹn vấn đề thực tế.
 
 5. **DẠNG THỨC VÀ SỐ LƯỢNG CÂU HỎI THEO MA TRẬN:**
    ${totalMc > 0 ? `- Phần I (MCQ): Gồm ${totalMc} câu hỏi nhiều lựa chọn D1.` : ''}
@@ -1357,6 +1362,7 @@ ${isEnglishMode ? `
 - Write the ENTIRE exam paper (title, part headings, questions, options, contexts, statements, short-answer questions, answers, and explanations) in clear, natural, standard academic **ENGLISH** for High School Informatics / Computer Science (do NOT mix Vietnamese into the exam HTML).
 - Translate all topic concepts, programming tasks, data/storage calculations, networking, database, and algorithmic requirements from the Vietnamese matrix below into accurate international Computer Science English terminology.
 - **STRICT MATH & LATEX FORMATTING:** Wrap ALL math formulas, exponents, base conversions, fractions, inequalities, and Big-O expressions in \`$...$\` (inline) or \`$$...$$\` (display). ALWAYS brace multi-character exponents/subscripts (\`$2^{10}$\`, \`$(10110)_2$\`, \`$(2A)_{16}$\`, \`$O(n \\log_2 n)$\`, \`$\\frac{1920 \\times 1080 \\times 24}{8 \\times 1024}$\`). Put units outside \`$...$\` or inside \`\\text{...}\`. NEVER use \`$\` for currency (write \`USD\` instead), NEVER mix HTML \`<sup>\`/\`<sub>\` inside \`$...$\`, and NEVER wrap math in backticks or \`<code>\`.
+- **MANDATORY QUESTION LENGTH BY COGNITIVE LEVEL (A4, 13pt Times New Roman, excluding code blocks/tables):** Knowledge = strictly **1 line** (~12–18 words); Comprehension = strictly **2 lines** (~25–38 words); Application = **2 to 3 lines** (~35–55 words). Keep all prompts and statements concise within these limits.
 - Number questions restarting from **Question 1** in each PART (PART I: Question 1 to ${totalMc}; PART II: Question 1 to ${numTfQuestions}; ${totalSa > 0 ? `PART ${saPartRoman}: Question 1 to ${totalSa}; ` : ''}${totalEssay > 0 ? `PART ${essayPartRoman}: Question 1 to ${totalEssay}` : ''}).
 - HTML Structure:
   - Wrap with: <div style="font-family: 'Times New Roman', serif; font-size: 13pt; line-height: 1.5; text-align: justify;">
@@ -1532,7 +1538,7 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
     const targetLangLabel = targetLang === 'en' ? 'Tiếng Anh (Academic English)' : 'Tiếng Việt chuẩn sư phạm';
     const translationPrompt = `Hãy dịch đề kiểm tra sau sang ${targetLangLabel}.
 - Giữ nguyên toàn bộ cấu trúc định dạng HTML, các thẻ <b>, <u>, <div>, <p>, <pre>, <code>, <table>.
-- Dịch đầy đủ tiêu đề đề thi, tiêu đề từng phần (${targetLang === 'en' ? 'PART I, PART II, PART III, Question 1, Question 2...' : 'PHẦN I, PHẦN II, PHẦN III, Câu 1, Câu 2...'}), nội dung câu hỏi, phương án lựa chọn, ngữ cảnh, phát biểu và lời giải/đáp án.
+- Dịch đầy đủ tiêu đề đề thi, tiêu đề từng phần (${targetLang === 'en' ? 'PART I, PART II, PART III, Question 1, Question 2...' : 'PHẦN I, PHẦN II, PHẦN III, Câu 1, Câu 2...'}), nội dung câu hỏi, phương án lựa chọn, ngữ cảnh, phát biểu và lời giải/đáp án; giữ văn phong súc tích theo đúng độ dài gốc (mức Biết: 1 dòng; mức Hiểu: 2 dòng; mức Vận dụng: 2–3 dòng).
 - Giữ nguyên đánh dấu đáp án đúng bằng thẻ gạch chân <u> ở phương án đúng (A/B/C/D), ý đúng (a/b/c/d) và đáp án trả lời ngắn.
 - ĐỐI VỚI ĐÁP ÁN PHẦN III (Trả lời ngắn): BẮT BUỘC giữ nguyên chính xác chuỗi 4 kí tự số trong thẻ <u>...</u> (bao gồm cả dấu "-" và dấu phẩy "," thập phân nếu có, KHÔNG đổi "," thành "." và KHÔNG thêm chữ hay đơn vị đo vào đáp án).
 - TUÂN THỦ NGHIÊM NGẶT [QUY CHUẨN HIỂN THỊ CÔNG THỨC TOÁN & TIN HỌC]:
