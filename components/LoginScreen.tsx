@@ -10,6 +10,7 @@ interface LoginScreenProps {
 const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, sessionMessage }) => {
   const [isLoadingStatus, setIsLoadingStatus] = useState(true);
   const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
+  const [storageMode, setStorageMode] = useState<'redis' | 'file' | 'ephemeral_warning'>('file');
 
   const [email, setEmail] = useState('');
   const [name, setName] = useState('Quản trị viên (Admin)');
@@ -27,11 +28,22 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, sessionMessag
         const res = await fetch('/api/auth/status');
         const data = await res.json().catch(() => null);
         if (!active) return;
-        if (res.ok && data) {
-          setNeedsAdminSetup(Boolean(data.needsAdminSetup));
-          if (data.needsAdminSetup && typeof data.defaultAdminEmail === 'string') {
-            setEmail(data.defaultAdminEmail);
-          }
+        if (!res.ok || !data || typeof data.needsAdminSetup !== 'boolean') {
+          setError(
+            'Không tìm thấy máy chủ API (/api/auth/status). Nếu bạn đang chạy trên Vercel, hãy deploy lại bản cập nhật mới nhất có cấu hình api/ và vercel.json.'
+          );
+          return;
+        }
+        setNeedsAdminSetup(Boolean(data.needsAdminSetup));
+        if (
+          data.storageMode === 'redis' ||
+          data.storageMode === 'file' ||
+          data.storageMode === 'ephemeral_warning'
+        ) {
+          setStorageMode(data.storageMode);
+        }
+        if (data.needsAdminSetup && typeof data.defaultAdminEmail === 'string') {
+          setEmail(data.defaultAdminEmail);
         }
       } catch {
         if (active) {
@@ -112,7 +124,13 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, sessionMessag
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.token || !data?.user) {
-        setError(data?.error || 'Gmail hoặc mật khẩu không chính xác.');
+        if (!data || res.status === 404 || res.status === 405) {
+          setError(
+            'Không thể gọi API đăng nhập trên máy chủ (lỗi 404/405). Nếu đang dùng Vercel, hãy deploy lại bản có thư mục api/ và file vercel.json.'
+          );
+        } else {
+          setError(data.error || 'Gmail hoặc mật khẩu không chính xác.');
+        }
         return;
       }
       onLoginSuccess(data.token, data.user);
@@ -145,6 +163,12 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, sessionMessag
         {sessionMessage && !error && (
           <div className="text-sm text-amber-800 bg-amber-50 p-3 rounded-lg border border-amber-200">
             {sessionMessage}
+          </div>
+        )}
+
+        {storageMode === 'ephemeral_warning' && (
+          <div className="text-xs text-amber-900 bg-amber-50 p-3 rounded-lg border border-amber-300 leading-relaxed">
+            <strong>Lưu ý khi chạy trên Vercel:</strong> Hiện chưa kết nối kho lưu trữ lâu dài (Upstash Redis). Hãy vào <strong>Vercel → Storage → Create Database → Upstash Redis (Miễn phí)</strong> và Redeploy để tài khoản Admin & Giáo viên không bị mất khi máy chủ khởi động lại.
           </div>
         )}
 

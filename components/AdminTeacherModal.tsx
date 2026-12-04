@@ -44,6 +44,7 @@ const AdminTeacherModal: React.FC<AdminTeacherModalProps> = ({
   onSessionExpired,
 }) => {
   const [teachers, setTeachers] = useState<PublicUserProfile[]>([]);
+  const [storageMode, setStorageMode] = useState<'redis' | 'file' | 'ephemeral_warning'>('file');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,6 +87,13 @@ const AdminTeacherModal: React.FC<AdminTeacherModalProps> = ({
         return;
       }
       setTeachers(Array.isArray(data?.teachers) ? data.teachers : []);
+      if (
+        data?.storageMode === 'redis' ||
+        data?.storageMode === 'file' ||
+        data?.storageMode === 'ephemeral_warning'
+      ) {
+        setStorageMode(data.storageMode);
+      }
     } catch {
       setError('Lỗi kết nối máy chủ khi tải danh sách giáo viên.');
     } finally {
@@ -284,6 +292,12 @@ const AdminTeacherModal: React.FC<AdminTeacherModalProps> = ({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-6">
+          {storageMode === 'ephemeral_warning' && (
+            <div className="p-3.5 bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-xl leading-relaxed">
+              <strong>Cảnh báo lưu trữ tạm thời trên Vercel:</strong> Hệ thống đang chạy trên Vercel nhưng chưa gắn cơ sở dữ liệu <strong>Upstash Redis</strong>. Tài khoản giáo viên bạn tạo lúc này có thể bị mất khi Vercel khởi động lại hoặc chuyển máy chủ. Hãy vào <strong>Vercel Dashboard → Storage → Create Database → Upstash Redis (Free)</strong> rồi nhấn <strong>Redeploy</strong> để lưu tài khoản vĩnh viễn.
+            </div>
+          )}
+
           {error && (
             <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
               {error}

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 export type UserRole = 'admin' | 'teacher';
+export type StorageMode = 'redis' | 'file' | 'ephemeral_warning';
 
 export interface PublicUserProfile {
   id: string;
@@ -15,7 +16,7 @@ export interface PublicUserProfile {
   createdAt: string;
 }
 
-interface StoredAccount {
+export interface StoredAccount {
   id: string;
   email: string;
   name: string;
@@ -39,19 +40,88 @@ interface TokenPayload {
   exp: number;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const STORE_PATH = path.join(DATA_DIR, 'accounts.json');
-const DEFAULT_ADMIN_EMAIL = (process.env.ADMIN_EMAIL?.trim().toLowerCase() || 'vietlequoc117@gmail.com');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const REDIS_REST_URL = (
+  process.env.KV_REST_API_URL?.trim() ||
+  process.env.UPSTASH_REDIS_REST_URL?.trim() ||
+  ''
+).replace(/\/+$/, '');
+const REDIS_REST_TOKEN =
+  process.env.KV_REST_API_TOKEN?.trim() ||
+  process.env.UPSTASH_REDIS_REST_TOKEN?.trim() ||
+  '';
+const HAS_REDIS = Boolean(REDIS_REST_URL && REDIS_REST_TOKEN);
+const REDIS_STORE_KEY = 'exam_song_ngu_accounts_v1';
+
+const DATA_DIR = IS_VERCEL ? '/tmp' : path.resolve(process.cwd(), 'data');
+const STORE_PATH = path.join(DATA_DIR, IS_VERCEL ? 'exam-song-ngu-accounts.json' : 'accounts.json');
+const LOCAL_SECRET_PATH = path.join(DATA_DIR, '.runtime-secret');
+
+const DEFAULT_ADMIN_EMAIL =
+  process.env.ADMIN_EMAIL?.trim().toLowerCase() || 'vietlequoc117@gmail.com';
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-// Ephemeral fallback secret if SESSION_SECRET is not provided in environment
-const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
-const SESSION_SECRET = process.env.SESSION_SECRET?.trim() || RUNTIME_FALLBACK_SECRET;
+function resolveStableSecret(): string {
+  const explicit = process.env.SESSION_SECRET?.trim();
+  if (explicit) return explicit;
+
+  const explicitEnc = process.env.APP_ENCRYPTION_KEY?.trim();
+  if (explicitEnc) return explicitEnc;
+
+  // On Vercel/cloud with Redis configured, derive deterministically from the deployment's Redis token
+  // so every serverless function instance shares the exact same signing & encryption key.
+  if (REDIS_REST_TOKEN) {
+    return crypto
+      .createHash('sha256')
+      .update(`exam-song-ngu-redis-secret:${REDIS_REST_TOKEN}`)
+      .digest('hex');
+  }
+
+  // On persistent local/Node hosts, persist a generated random secret in data/.runtime-secret
+  if (!IS_VERCEL) {
+    try {
+      if (fs.existsSync(LOCAL_SECRET_PATH)) {
+        const existing = fs.readFileSync(LOCAL_SECRET_PATH, 'utf8').trim();
+        if (existing.length >= 32) return existing;
+      }
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+      }
+      const generated = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(LOCAL_SECRET_PATH, generated, { encoding: 'utf8', mode: 0o600 });
+      return generated;
+    } catch {
+      // Fall through
+    }
+  }
+
+  // Fallback for Vercel without Redis: derive from stable env secret if present, else runtime random
+  const stableSeed =
+    process.env.ADMIN_PASSWORD?.trim() ||
+    process.env.GEMINI_API_KEY?.trim() ||
+    '';
+  if (stableSeed) {
+    return crypto
+      .createHash('sha256')
+      .update(`exam-song-ngu-env-secret:${stableSeed}:${DEFAULT_ADMIN_EMAIL}`)
+      .digest('hex');
+  }
+
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const SESSION_SECRET = resolveStableSecret();
 const ENCRYPTION_KEY = crypto.scryptSync(
   process.env.APP_ENCRYPTION_KEY?.trim() || SESSION_SECRET,
   'exam-generator-gemini-key-v1',
   32
 );
+
+export function getStorageMode(): StorageMode {
+  if (HAS_REDIS) return 'redis';
+  if (IS_VERCEL) return 'ephemeral_warning';
+  return 'file';
+}
 
 // Simple in-memory login rate limiter (per IP + email)
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
@@ -174,12 +244,9 @@ function decryptSecret(ciphertext: string): string | null {
   }
 }
 
-function loadStore(): AccountStoreData {
+function parseStoreJson(raw: string | null | undefined): AccountStoreData {
+  if (!raw) return { admin: null, teachers: [] };
   try {
-    if (!fs.existsSync(STORE_PATH)) {
-      return { admin: null, teachers: [] };
-    }
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<AccountStoreData>;
     return {
       admin: parsed.admin && typeof parsed.admin === 'object' ? parsed.admin : null,
@@ -190,12 +257,58 @@ function loadStore(): AccountStoreData {
   }
 }
 
-function saveStore(data: AccountStoreData): void {
+async function redisCommand(command: string[]): Promise<unknown> {
+  const response = await fetch(REDIS_REST_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${REDIS_REST_TOKEN}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(command),
+  });
+  if (!response.ok) {
+    throw new Error(`Redis REST error (${response.status})`);
+  }
+  const payload = (await response.json()) as { result?: unknown; error?: string };
+  if (payload.error) {
+    throw new Error(`Redis error: ${payload.error}`);
+  }
+  return payload.result;
+}
+
+async function loadStore(): Promise<AccountStoreData> {
+  if (HAS_REDIS) {
+    const result = await redisCommand(['GET', REDIS_STORE_KEY]);
+    if (typeof result === 'string') {
+      return parseStoreJson(result);
+    }
+    return { admin: null, teachers: [] };
+  }
+
+  try {
+    if (!fs.existsSync(STORE_PATH)) {
+      return { admin: null, teachers: [] };
+    }
+    const raw = fs.readFileSync(STORE_PATH, 'utf8');
+    return parseStoreJson(raw);
+  } catch {
+    return { admin: null, teachers: [] };
+  }
+}
+
+async function saveStore(data: AccountStoreData): Promise<void> {
+  const serialized = JSON.stringify(data, null, 2);
+
+  if (HAS_REDIS) {
+    await redisCommand(['SET', REDIS_STORE_KEY, serialized]);
+    return;
+  }
+
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   }
   const tmpPath = `${STORE_PATH}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+  fs.writeFileSync(tmpPath, serialized, { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tmpPath, STORE_PATH);
 }
 
@@ -211,7 +324,7 @@ function getEffectiveAdminEmail(store: AccountStoreData): string {
   return DEFAULT_ADMIN_EMAIL;
 }
 
-function ensureAdminRecordForEnv(store: AccountStoreData): StoredAccount {
+async function ensureAdminRecordForEnv(store: AccountStoreData): Promise<StoredAccount> {
   const email = getEffectiveAdminEmail(store);
   if (store.admin && store.admin.email === email) {
     return store.admin;
@@ -228,7 +341,7 @@ function ensureAdminRecordForEnv(store: AccountStoreData): StoredAccount {
     createdAt: store.admin?.createdAt || new Date().toISOString(),
   };
   store.admin = record;
-  saveStore(store);
+  await saveStore(store);
   return record;
 }
 
@@ -251,26 +364,32 @@ export function toPublicProfile(account: StoredAccount): PublicUserProfile {
   };
 }
 
-export function getAuthStatus(): {
+export async function getAuthStatus(): Promise<{
   needsAdminSetup: boolean;
   defaultAdminEmail: string;
-} {
-  const store = loadStore();
+  storageMode: StorageMode;
+}> {
+  const store = await loadStore();
   const envPass = getEnvAdminPassword();
   const hasClaimedAdmin = Boolean(store.admin && store.admin.passwordHash);
   return {
     needsAdminSetup: !envPass && !hasClaimedAdmin,
     defaultAdminEmail: getEffectiveAdminEmail(store),
+    storageMode: getStorageMode(),
   };
 }
 
-export function bootstrapAdminAccount(emailInput: string, passwordInput: string, nameInput?: string): {
+export async function bootstrapAdminAccount(
+  emailInput: string,
+  passwordInput: string,
+  nameInput?: string
+): Promise<{
   user?: PublicUserProfile;
   token?: string;
   error?: string;
   status?: number;
-} {
-  const store = loadStore();
+}> {
+  const store = await loadStore();
   if (getEnvAdminPassword() || (store.admin && store.admin.passwordHash)) {
     return { error: 'Tài khoản Admin đã được thiết lập trước đó.', status: 409 };
   }
@@ -282,12 +401,16 @@ export function bootstrapAdminAccount(emailInput: string, passwordInput: string,
 
   const password = validateAdminPassword(passwordInput);
   if (!password) {
-    return { error: 'Mật khẩu Admin phải có từ 6 ký tự trở lên và không chứa khoảng trắng.', status: 400 };
+    return {
+      error: 'Mật khẩu Admin phải có từ 6 ký tự trở lên và không chứa khoảng trắng.',
+      status: 400,
+    };
   }
 
-  const cleanName = typeof nameInput === 'string' && nameInput.trim()
-    ? nameInput.trim().slice(0, 80)
-    : 'Quản trị viên (Admin)';
+  const cleanName =
+    typeof nameInput === 'string' && nameInput.trim()
+      ? nameInput.trim().slice(0, 80)
+      : 'Quản trị viên (Admin)';
 
   const adminRecord: StoredAccount = {
     id: 'admin',
@@ -300,19 +423,22 @@ export function bootstrapAdminAccount(emailInput: string, passwordInput: string,
   };
 
   store.admin = adminRecord;
-  saveStore(store);
+  await saveStore(store);
 
   const profile = toPublicProfile(adminRecord);
   const token = issueSessionToken(adminRecord);
   return { user: profile, token };
 }
 
-export function authenticateUser(emailInput: string, passwordInput: string): {
+export async function authenticateUser(
+  emailInput: string,
+  passwordInput: string
+): Promise<{
   user?: PublicUserProfile;
   token?: string;
   error?: string;
   status?: number;
-} {
+}> {
   const email = normalizeGmail(emailInput);
   if (!email) {
     return { error: 'Vui lòng nhập đúng định dạng địa chỉ Gmail (@gmail.com).', status: 400 };
@@ -321,7 +447,7 @@ export function authenticateUser(emailInput: string, passwordInput: string): {
     return { error: 'Vui lòng nhập mật khẩu.', status: 400 };
   }
 
-  const store = loadStore();
+  const store = await loadStore();
   const envAdminPass = getEnvAdminPassword();
   const adminEmail = getEffectiveAdminEmail(store);
 
@@ -334,12 +460,15 @@ export function authenticateUser(emailInput: string, passwordInput: string): {
       if (!matches) {
         return { error: 'Gmail hoặc mật khẩu không chính xác.', status: 401 };
       }
-      const adminRecord = ensureAdminRecordForEnv(store);
+      const adminRecord = await ensureAdminRecordForEnv(store);
       return { user: toPublicProfile(adminRecord), token: issueSessionToken(adminRecord) };
     }
 
     if (!store.admin || !store.admin.passwordHash) {
-      return { error: 'Tài khoản Admin chưa được thiết lập. Vui lòng thiết lập mật khẩu Admin trước.', status: 400 };
+      return {
+        error: 'Tài khoản Admin chưa được thiết lập. Vui lòng thiết lập mật khẩu Admin trước.',
+        status: 400,
+      };
     }
 
     if (!verifyPasswordHash(passwordInput, store.admin.passwordHash)) {
@@ -375,7 +504,9 @@ export function issueSessionToken(account: StoredAccount): string {
   return `${encoded}.${sig}`;
 }
 
-export function verifySessionToken(authHeader: string | undefined): StoredAccount | null {
+export async function verifySessionToken(
+  authHeader: string | undefined
+): Promise<StoredAccount | null> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   const dotIdx = token.indexOf('.');
@@ -398,11 +529,11 @@ export function verifySessionToken(authHeader: string | undefined): StoredAccoun
       return null;
     }
 
-    const store = loadStore();
+    const store = await loadStore();
     if (payload.role === 'admin') {
       const adminEmail = getEffectiveAdminEmail(store);
       if (payload.email !== adminEmail) return null;
-      return store.admin || ensureAdminRecordForEnv(store);
+      return store.admin || (await ensureAdminRecordForEnv(store));
     }
 
     const teacher = store.teachers.find((t) => t.id === payload.sub && t.email === payload.email);
@@ -418,23 +549,28 @@ export function getDecryptedUserApiKey(account: StoredAccount): string | null {
   return decryptSecret(account.encryptedApiKey);
 }
 
-export function saveUserGeminiApiKey(accountId: string, role: UserRole, rawApiKey: string): {
+export async function saveUserGeminiApiKey(
+  accountId: string,
+  role: UserRole,
+  rawApiKey: string
+): Promise<{
   user?: PublicUserProfile;
   error?: string;
   status?: number;
-} {
+}> {
   const validKey = validateGeminiApiKey(rawApiKey);
   if (!validKey) {
     return {
-      error: 'Gemini API Key không đúng định dạng (phải bắt đầu bằng "AIza", không có khoảng trắng).',
+      error:
+        'Gemini API Key không đúng định dạng (phải bắt đầu bằng "AIza", không có khoảng trắng).',
       status: 400,
     };
   }
 
-  const store = loadStore();
+  const store = await loadStore();
   let target: StoredAccount | null = null;
   if (role === 'admin') {
-    target = store.admin || ensureAdminRecordForEnv(store);
+    target = store.admin || (await ensureAdminRecordForEnv(store));
   } else {
     target = store.teachers.find((t) => t.id === accountId) || null;
   }
@@ -445,20 +581,23 @@ export function saveUserGeminiApiKey(accountId: string, role: UserRole, rawApiKe
 
   target.encryptedApiKey = encryptSecret(validKey);
   target.maskedApiKey = maskApiKey(validKey);
-  saveStore(store);
+  await saveStore(store);
 
   return { user: toPublicProfile(target) };
 }
 
-export function removeUserGeminiApiKey(accountId: string, role: UserRole): {
+export async function removeUserGeminiApiKey(
+  accountId: string,
+  role: UserRole
+): Promise<{
   user?: PublicUserProfile;
   error?: string;
   status?: number;
-} {
-  const store = loadStore();
+}> {
+  const store = await loadStore();
   let target: StoredAccount | null = null;
   if (role === 'admin') {
-    target = store.admin || ensureAdminRecordForEnv(store);
+    target = store.admin || (await ensureAdminRecordForEnv(store));
   } else {
     target = store.teachers.find((t) => t.id === accountId) || null;
   }
@@ -469,21 +608,25 @@ export function removeUserGeminiApiKey(accountId: string, role: UserRole): {
 
   delete target.encryptedApiKey;
   delete target.maskedApiKey;
-  saveStore(store);
+  await saveStore(store);
 
   return { user: toPublicProfile(target) };
 }
 
-export function listTeacherAccounts(): PublicUserProfile[] {
-  const store = loadStore();
+export async function listTeacherAccounts(): Promise<PublicUserProfile[]> {
+  const store = await loadStore();
   return store.teachers.map(toPublicProfile);
 }
 
-export function createTeacherAccount(emailInput: string, passwordInput: string, nameInput?: string): {
+export async function createTeacherAccount(
+  emailInput: string,
+  passwordInput: string,
+  nameInput?: string
+): Promise<{
   teacher?: PublicUserProfile;
   error?: string;
   status?: number;
-} {
+}> {
   const email = normalizeGmail(emailInput);
   if (!email) {
     return { error: 'Vui lòng nhập địa chỉ Gmail hợp lệ (kết thúc bằng @gmail.com).', status: 400 };
@@ -491,10 +634,14 @@ export function createTeacherAccount(emailInput: string, passwordInput: string, 
 
   const password = validateTeacherPassword(passwordInput);
   if (!password) {
-    return { error: 'Mật khẩu tài khoản giáo viên bắt buộc có ĐÚNG 6 ký tự (chữ hoặc số, không có khoảng trắng).', status: 400 };
+    return {
+      error:
+        'Mật khẩu tài khoản giáo viên bắt buộc có ĐÚNG 6 ký tự (chữ hoặc số, không có khoảng trắng).',
+      status: 400,
+    };
   }
 
-  const store = loadStore();
+  const store = await loadStore();
   const adminEmail = getEffectiveAdminEmail(store);
   if (email === adminEmail) {
     return { error: 'Gmail này trùng với tài khoản Admin.', status: 409 };
@@ -503,9 +650,10 @@ export function createTeacherAccount(emailInput: string, passwordInput: string, 
     return { error: 'Tài khoản Gmail này đã tồn tại trong hệ thống.', status: 409 };
   }
 
-  const cleanName = typeof nameInput === 'string' && nameInput.trim()
-    ? nameInput.trim().slice(0, 80)
-    : email.split('@')[0];
+  const cleanName =
+    typeof nameInput === 'string' && nameInput.trim()
+      ? nameInput.trim().slice(0, 80)
+      : email.split('@')[0];
 
   const newTeacher: StoredAccount = {
     id: crypto.randomUUID(),
@@ -518,20 +666,20 @@ export function createTeacherAccount(emailInput: string, passwordInput: string, 
   };
 
   store.teachers.unshift(newTeacher);
-  saveStore(store);
+  await saveStore(store);
 
   return { teacher: toPublicProfile(newTeacher) };
 }
 
-export function updateTeacherAccount(
+export async function updateTeacherAccount(
   teacherId: string,
   updates: { name?: unknown; password?: unknown; active?: unknown }
-): {
+): Promise<{
   teacher?: PublicUserProfile;
   error?: string;
   status?: number;
-} {
-  const store = loadStore();
+}> {
+  const store = await loadStore();
   const teacher = store.teachers.find((t) => t.id === teacherId);
   if (!teacher) {
     return { error: 'Không tìm thấy tài khoản giáo viên.', status: 404 };
@@ -548,26 +696,29 @@ export function updateTeacherAccount(
   if (updates.password !== undefined && updates.password !== '') {
     const validPass = validateTeacherPassword(updates.password);
     if (!validPass) {
-      return { error: 'Mật khẩu mới bắt buộc có ĐÚNG 6 ký tự (không có khoảng trắng).', status: 400 };
+      return {
+        error: 'Mật khẩu mới bắt buộc có ĐÚNG 6 ký tự (không có khoảng trắng).',
+        status: 400,
+      };
     }
     teacher.passwordHash = hashPassword(validPass);
   }
 
-  saveStore(store);
+  await saveStore(store);
   return { teacher: toPublicProfile(teacher) };
 }
 
-export function deleteTeacherAccount(teacherId: string): {
+export async function deleteTeacherAccount(teacherId: string): Promise<{
   deleted?: boolean;
   error?: string;
   status?: number;
-} {
-  const store = loadStore();
+}> {
+  const store = await loadStore();
   const idx = store.teachers.findIndex((t) => t.id === teacherId);
   if (idx === -1) {
     return { error: 'Không tìm thấy tài khoản giáo viên.', status: 404 };
   }
   store.teachers.splice(idx, 1);
-  saveStore(store);
+  await saveStore(store);
   return { deleted: true };
 }
