@@ -1811,7 +1811,11 @@ export async function exportAnswerKeyToExcel(
  * Xáo trộn ngẫu nhiên thứ tự các ý a), b), c), d) trong Phần II (Đúng/Sai) của đề thi HTML.
  * Hỗ trợ cả đề Tiếng Việt (PHẦN II / Câu) và đề Tiếng Anh (PART II / Question).
  */
-export function shufflePart2StatementsInHtml(html: string): string {
+export function shufflePart2StatementsInHtml(
+  html: string,
+  providedPermutations?: number[][],
+  outPermutations?: number[][]
+): string {
   if (!html) return html;
 
   const part2Regex = /((?:PHẦN|PART)\s*(?:II|2)[\s\S]*?)((?:PHẦN|PART)\s*(?:III|3)|$)/i;
@@ -1821,6 +1825,7 @@ export function shufflePart2StatementsInHtml(html: string): string {
   const part2Full = match[1];
 
   const qRegex = /(<div[^>]*>\s*<b>\s*(?:Câu|Question)\s*(\d+)[^<]*<\/b>)([\s\S]*?)(<\/div>)/gi;
+  let questionOrderIdx = 0;
 
   const updatedPart2 = part2Full.replace(qRegex, (fullMatch, qHeader, qNum, qBody, qFooter) => {
     const itemRegex = /(?:<br\s*\/?>|\n|^)\s*(<u[^>]*>\s*(?:<b[^>]*>)?\s*([a-d])\s*[\.\)]\s*(?:<\/b>)?\s*<\/u>|<b[^>]*>\s*<u[^>]*>\s*([a-d])\s*[\.\)]\s*<\/u>\s*<\/b>|(?:<b[^>]*>)?\s*([a-d])\s*[\.\)]\s*(?:<\/b>)?)/gi;
@@ -1858,14 +1863,25 @@ export function shufflePart2StatementsInHtml(html: string): string {
       });
     }
 
-    let shuffled = [...items];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    let perm: number[];
+    if (providedPermutations && providedPermutations[questionOrderIdx]?.length === 4) {
+      perm = providedPermutations[questionOrderIdx];
+    } else {
+      perm = [0, 1, 2, 3];
+      for (let i = perm.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [perm[i], perm[j]] = [perm[j], perm[i]];
+      }
+      if (perm.every((p, idx) => p === idx)) {
+        perm = [1, 2, 3, 0];
+      }
     }
-    if (shuffled.every((it, idx) => it === items[idx])) {
-      shuffled = [items[1], items[2], items[3], items[0]];
+    if (outPermutations) {
+      outPermutations.push([...perm]);
     }
+    questionOrderIdx++;
+
+    const shuffled = perm.map(idx => items[idx]);
 
     const labels = ['a', 'b', 'c', 'd'];
     const newItemsText = shuffled.map((it, idx) => {

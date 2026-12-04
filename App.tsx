@@ -4,8 +4,7 @@ import ExamMatrixTable from './components/ExamMatrixTable';
 import SelectionScreen from './components/SelectionScreen';
 import LoginScreen from './components/LoginScreen';
 import PasswordModal from './components/PasswordModal';
-import { GuideModal } from './components/GuideModal';
-import { BookOpen, Shuffle } from 'lucide-react';
+import { Shuffle } from 'lucide-react';
 import { 
   allGradesData, 
   allGradesChemistryData, 
@@ -16,8 +15,6 @@ import {
 import { Topic, CellData, MatrixTotals, TotalRow, KnowledgeUnit, ScoreConfig } from './types';
 import { asBlob } from 'html-docx-js-typescript';
 import { saveAs } from 'file-saver';
-import { StandardSpecificationTable } from './components/StandardSpecificationTable';
-import { StandardCompetencyMatrixTable } from './components/StandardCompetencyMatrixTable';
 import { MathRenderer } from './components/MathRenderer';
 import { renderLatexInHtml, cleanLatexCodeBlocks, cleanSvgCodeBlocks, formatCodeBlocks, formatTestHtmlForWord } from './services/latexService';
 import { 
@@ -91,6 +88,7 @@ const App: React.FC = () => {
   const [scoresPerQuestion, setScoresPerQuestion] = useState<{ mc: number; tf: number; sa: number }>({ mc: 0, tf: 0, sa: 0 });
 
   const [isGeneratingTest, setIsGeneratingTest] = useState<boolean>(false);
+  const [generationProgress, setGenerationProgress] = useState<string>('');
   const [generatedTests, setGeneratedTests] = useState<(string | null)[]>([]);
   const [generatedAnswerKeys, setGeneratedAnswerKeys] = useState<ParsedAnswers[]>([]);
   const [currentTestIndex, setCurrentTestIndex] = useState<number>(0);
@@ -99,13 +97,11 @@ const App: React.FC = () => {
   
   const [generatedEnglishTests, setGeneratedEnglishTests] = useState<(string | null)[]>([]);
   const [isTranslating, setIsTranslating] = useState<boolean>(false);
-  const [examLanguage, setExamLanguage] = useState<'vi' | 'en'>('en');
-  const [displayLanguage, setDisplayLanguage] = useState<'vi' | 'en'>('en');
+  const [examLanguage, setExamLanguage] = useState<'bilingual' | 'vi' | 'en'>('bilingual');
+  const [displayLanguage, setDisplayLanguage] = useState<'bilingual' | 'vi' | 'en'>('bilingual');
   
   const [isGeneratingDocx, setIsGeneratingDocx] = useState<boolean>(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
-  const [isGuideOpen, setIsGuideOpen] = useState<boolean>(false);
-  const [activeViewTab, setActiveViewTab] = useState<'matrix' | 'standard_matrix' | 'specification'>('matrix');
 
   const handleLoginSuccess = (isAdminLogin: boolean) => {
     localStorage.setItem('app_authenticated', 'true');
@@ -189,8 +185,8 @@ const App: React.FC = () => {
   ) => {
     if (selectedLessons.length === 0) return;
     setSelectedSubject(subject);
-    setExamLanguage(isEnglishExam ? 'en' : 'vi');
-    setDisplayLanguage(isEnglishExam ? 'en' : 'vi');
+    setExamLanguage('bilingual');
+    setDisplayLanguage('bilingual');
     let curriculumDataSource = allGradesData;
     if (subject === 'Hóa học') curriculumDataSource = allGradesChemistryData;
     else if (subject === 'Toán học') curriculumDataSource = allGradesMathData;
@@ -860,6 +856,7 @@ const App: React.FC = () => {
       const totalTfScoreVi = totalTfScore.replace('.', ',');
       const totalSaScoreVi = totalSaScore.replace('.', ',');
 
+      const isBilingualMode = examLanguage === 'bilingual';
       const isEnglishMode = examLanguage === 'en';
       let partTitles = '';
       let partIndex = 1;
@@ -1411,9 +1408,15 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
 
       const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
       const generatedContents: string[] = [];
+      const generatedEnglishContents: (string | null)[] = [];
       const generatedKeys: ParsedAnswers[] = [];
 
       for (let i = 0; i < numberOfTestsToGenerate; i++) {
+        setGenerationProgress(
+          isBilingualMode
+            ? `Đang tạo đề song ngữ ${i + 1}/${numberOfTestsToGenerate} (Tiếng Việt)...`
+            : `Đang tạo đề ${i + 1}/${numberOfTestsToGenerate}...`
+        );
         const tfPlan = generateDynamicTfPlan(i, numTfQuestions);
         const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan));
 
@@ -1486,12 +1489,22 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
         generatedContents.push(cleanHtml);
         generatedKeys.push(parsedKey);
 
+        if (isBilingualMode) {
+          setGenerationProgress(`Đang tạo đề song ngữ ${i + 1}/${numberOfTestsToGenerate} (Tiếng Anh)...`);
+          const translatedEnHtml = await translateExamHtml(cleanHtml, 'en');
+          generatedEnglishContents.push(translatedEnHtml);
+        }
+
         if (i < numberOfTestsToGenerate - 1) {
-            await delay(2000);
+            await delay(1500);
         }
       }
 
-      if (isEnglishMode) {
+      if (isBilingualMode) {
+        setGeneratedTests(generatedContents);
+        setGeneratedEnglishTests(generatedEnglishContents);
+        setDisplayLanguage('bilingual');
+      } else if (isEnglishMode) {
         setGeneratedEnglishTests(generatedContents);
         setGeneratedTests(new Array(generatedContents.length).fill(null));
         setDisplayLanguage('en');
@@ -1507,40 +1520,19 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
       console.error("Error generating test:", error);
       const errMsg = error instanceof Error && error.message ? error.message : "Đã có lỗi xảy ra. Vui lòng thử lại.";
       setGenerationError(errMsg);
-    } finally { setIsGeneratingTest(false); }
+    } finally {
+      setIsGeneratingTest(false);
+      setGenerationProgress('');
+    }
   };
 
   const totalGeneratedTests = Math.max(generatedTests.length, generatedEnglishTests.length);
 
-  const handleToggleLanguage = async () => {
-    if (displayLanguage === 'en') {
-      if (generatedTests[currentTestIndex]) {
-        setDisplayLanguage('vi');
-        return;
-      }
-      await handleTranslateTest('vi');
-      return;
-    }
-
-    if (generatedEnglishTests[currentTestIndex]) {
-      setDisplayLanguage('en');
-      return;
-    }
-
-    await handleTranslateTest('en');
-  };
-
-  const handleTranslateTest = async (targetLang: 'en' | 'vi') => {
-    const sourceContent = targetLang === 'en'
-      ? generatedTests[currentTestIndex]
-      : generatedEnglishTests[currentTestIndex];
-    if (!sourceContent) return;
-    setIsTranslating(true);
-    setGenerationError(null);
-    try {
-        const targetLangLabel = targetLang === 'en' ? 'Tiếng Anh (Academic English)' : 'Tiếng Việt chuẩn sư phạm';
-        const translationPrompt = `Hãy dịch đề kiểm tra sau sang ${targetLangLabel}.
+  const translateExamHtml = async (sourceContent: string, targetLang: 'en' | 'vi'): Promise<string> => {
+    const targetLangLabel = targetLang === 'en' ? 'Tiếng Anh (Academic English)' : 'Tiếng Việt chuẩn sư phạm';
+    const translationPrompt = `Hãy dịch đề kiểm tra sau sang ${targetLangLabel}.
 - Giữ nguyên toàn bộ cấu trúc định dạng HTML, các thẻ <b>, <u>, <div>, <p>, <pre>, <code>, <table>.
+- Dịch đầy đủ tiêu đề đề thi, tiêu đề từng phần (${targetLang === 'en' ? 'PART I, PART II, PART III, Question 1, Question 2...' : 'PHẦN I, PHẦN II, PHẦN III, Câu 1, Câu 2...'}), nội dung câu hỏi, phương án lựa chọn, ngữ cảnh, phát biểu và lời giải/đáp án.
 - Giữ nguyên đánh dấu đáp án đúng bằng thẻ gạch chân <u> ở phương án đúng (A/B/C/D), ý đúng (a/b/c/d) và đáp án trả lời ngắn.
 - ĐỐI VỚI ĐÁP ÁN PHẦN III (Trả lời ngắn): BẮT BUỘC giữ nguyên chính xác chuỗi 4 kí tự số trong thẻ <u>...</u> (bao gồm cả dấu "-" và dấu phẩy "," thập phân nếu có, KHÔNG đổi "," thành "." và KHÔNG thêm chữ hay đơn vị đo vào đáp án).
 - TUÂN THỦ NGHIÊM NGẶT [QUY CHUẨN HIỂN THỊ CÔNG THỨC TOÁN & TIN HỌC]:
@@ -1552,43 +1544,93 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
 - Đầu ra là mã HTML nguyên bản, không dùng Markdown (trừ bảng Markdown di truyền nếu có).
 --- HTML CẦN DỊCH ---
 ${sourceContent}`;
-        const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt);
 
-        let cleanTranslatedHtml = (responseText || "")
-          .replace(/```json_answers[\s\S]*?```/gi, '')
-          .replace(/```json\s*\{[\s\S]*?"(?:mc|tf|sa)"[\s\S]*?\}\s*```/gi, '')
-          .replace(/```json[\s\S]*?```/gi, '');
+    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt);
 
-        if (cleanTranslatedHtml.trim().startsWith('```html') && cleanTranslatedHtml.trim().endsWith('```')) {
-          cleanTranslatedHtml = cleanTranslatedHtml.trim().replace(/^```html\s*/i, '').replace(/\s*```$/i, '');
-        } else if (cleanTranslatedHtml.trim().startsWith('```') && cleanTranslatedHtml.trim().endsWith('```')) {
-          cleanTranslatedHtml = cleanTranslatedHtml.trim().replace(/^```\w*\s*/i, '').replace(/\s*```$/i, '');
-        }
+    let cleanTranslatedHtml = (responseText || "")
+      .replace(/```json_answers[\s\S]*?```/gi, '')
+      .replace(/```json\s*\{[\s\S]*?"(?:mc|tf|sa)"[\s\S]*?\}\s*```/gi, '')
+      .replace(/```json[\s\S]*?```/gi, '');
 
-        cleanTranslatedHtml = formatCodeBlocks(cleanTranslatedHtml);
+    if (cleanTranslatedHtml.trim().startsWith('```html') && cleanTranslatedHtml.trim().endsWith('```')) {
+      cleanTranslatedHtml = cleanTranslatedHtml.trim().replace(/^```html\s*/i, '').replace(/\s*```$/i, '');
+    } else if (cleanTranslatedHtml.trim().startsWith('```') && cleanTranslatedHtml.trim().endsWith('```')) {
+      cleanTranslatedHtml = cleanTranslatedHtml.trim().replace(/^```\w*\s*/i, '').replace(/\s*```$/i, '');
+    }
 
-        cleanTranslatedHtml = cleanTranslatedHtml
-          .replace(/```html/gi, '')
-          .replace(/```svg/gi, '')
-          .replace(/```xml/gi, '')
-          .replace(/```/gi, '')
-          .replace(/<span[^>]*>\s*\[\s*mã\s*:[^\]]*\]\s*<\/span>/gi, '')
-          .replace(/\[\s*mã\s*:[^\]]*\]/gi, '')
-          .trim();
+    cleanTranslatedHtml = formatCodeBlocks(cleanTranslatedHtml);
 
-        cleanTranslatedHtml = cleanLatexCodeBlocks(cleanTranslatedHtml);
+    cleanTranslatedHtml = cleanTranslatedHtml
+      .replace(/```html/gi, '')
+      .replace(/```svg/gi, '')
+      .replace(/```xml/gi, '')
+      .replace(/```/gi, '')
+      .replace(/<span[^>]*>\s*\[\s*mã\s*:[^\]]*\]\s*<\/span>/gi, '')
+      .replace(/\[\s*mã\s*:[^\]]*\]/gi, '')
+      .trim();
+
+    return cleanLatexCodeBlocks(cleanTranslatedHtml);
+  };
+
+  const handleSelectDisplayLanguage = async (mode: 'bilingual' | 'vi' | 'en') => {
+    const hasVi = Boolean(generatedTests[currentTestIndex]);
+    const hasEn = Boolean(generatedEnglishTests[currentTestIndex]);
+
+    if (mode === 'bilingual') {
+      if (hasVi && hasEn) {
+        setDisplayLanguage('bilingual');
+        return;
+      }
+      if (hasVi && !hasEn) {
+        await handleTranslateTest('en', 'bilingual');
+        return;
+      }
+      if (!hasVi && hasEn) {
+        await handleTranslateTest('vi', 'bilingual');
+        return;
+      }
+      return;
+    }
+
+    if (mode === 'en') {
+      if (hasEn) {
+        setDisplayLanguage('en');
+        return;
+      }
+      await handleTranslateTest('en', 'en');
+      return;
+    }
+
+    if (hasVi) {
+      setDisplayLanguage('vi');
+      return;
+    }
+    await handleTranslateTest('vi', 'vi');
+  };
+
+  const handleTranslateTest = async (
+    targetLang: 'en' | 'vi',
+    nextDisplayMode: 'bilingual' | 'vi' | 'en' = targetLang
+  ) => {
+    const sourceContent = targetLang === 'en'
+      ? generatedTests[currentTestIndex]
+      : generatedEnglishTests[currentTestIndex];
+    if (!sourceContent) return;
+    setIsTranslating(true);
+    setGenerationError(null);
+    try {
+        const cleanTranslatedHtml = await translateExamHtml(sourceContent, targetLang);
 
         if (targetLang === 'en') {
           const newEnglishTests = [...generatedEnglishTests];
           newEnglishTests[currentTestIndex] = cleanTranslatedHtml;
           setGeneratedEnglishTests(newEnglishTests);
-          setDisplayLanguage('en');
         } else {
           const newViTests = [...generatedTests];
           newViTests[currentTestIndex] = cleanTranslatedHtml;
           setGeneratedTests(newViTests);
-          setDisplayLanguage('vi');
         }
+        setDisplayLanguage(nextDisplayMode);
     } catch (error) {
         const errMsg = error instanceof Error && error.message
           ? error.message
@@ -1618,34 +1660,38 @@ ${sourceContent}`;
   };
 
   const handleShuffleCurrentTestTf = () => {
-    const currentHtml = displayLanguage === 'en'
-      ? generatedEnglishTests[currentTestIndex]
-      : generatedTests[currentTestIndex];
-    if (!currentHtml) return;
+    const viHtml = generatedTests[currentTestIndex];
+    const enHtml = generatedEnglishTests[currentTestIndex];
+    if (!viHtml && !enHtml) return;
 
-    const shuffledHtml = shufflePart2StatementsInHtml(currentHtml);
-    
-    if (displayLanguage === 'en') {
-      const updatedEn = [...generatedEnglishTests];
-      updatedEn[currentTestIndex] = shuffledHtml;
-      setGeneratedEnglishTests(updatedEn);
-      if (generatedTests[currentTestIndex]) {
-        const updatedVi = [...generatedTests];
-        updatedVi[currentTestIndex] = null;
-        setGeneratedTests(updatedVi);
-      }
-    } else {
+    const perms: number[][] = [];
+    let referenceShuffledHtml = '';
+
+    if (viHtml && enHtml) {
+      const shuffledVi = shufflePart2StatementsInHtml(viHtml, undefined, perms);
+      const shuffledEn = shufflePart2StatementsInHtml(enHtml, perms);
       const updatedVi = [...generatedTests];
-      updatedVi[currentTestIndex] = shuffledHtml;
+      const updatedEn = [...generatedEnglishTests];
+      updatedVi[currentTestIndex] = shuffledVi;
+      updatedEn[currentTestIndex] = shuffledEn;
       setGeneratedTests(updatedVi);
-      if (generatedEnglishTests[currentTestIndex]) {
-        const updatedEn = [...generatedEnglishTests];
-        updatedEn[currentTestIndex] = null;
-        setGeneratedEnglishTests(updatedEn);
-      }
+      setGeneratedEnglishTests(updatedEn);
+      referenceShuffledHtml = shuffledVi;
+    } else if (viHtml) {
+      const shuffledVi = shufflePart2StatementsInHtml(viHtml);
+      const updatedVi = [...generatedTests];
+      updatedVi[currentTestIndex] = shuffledVi;
+      setGeneratedTests(updatedVi);
+      referenceShuffledHtml = shuffledVi;
+    } else if (enHtml) {
+      const shuffledEn = shufflePart2StatementsInHtml(enHtml);
+      const updatedEn = [...generatedEnglishTests];
+      updatedEn[currentTestIndex] = shuffledEn;
+      setGeneratedEnglishTests(updatedEn);
+      referenceShuffledHtml = shuffledEn;
     }
 
-    const newKey = extractAnswersFromHtml(shuffledHtml);
+    const newKey = extractAnswersFromHtml(referenceShuffledHtml);
     const updatedKeys = [...generatedAnswerKeys];
     if (updatedKeys[currentTestIndex]) {
       updatedKeys[currentTestIndex] = {
@@ -1662,15 +1708,26 @@ ${sourceContent}`;
       if (totalGeneratedTests === 0 || !selectedGrade) return;
       setIsGeneratingDocx(true);
       try {
-        const rawContent = displayLanguage === 'en' ? generatedEnglishTests[currentTestIndex] : generatedTests[currentTestIndex];
-        if (!rawContent) return;
-        const currentTestContent = formatTestHtmlForWord(rawContent);
+        const viContent = generatedTests[currentTestIndex];
+        const enContent = generatedEnglishTests[currentTestIndex];
+        let currentTestContent = '';
+
+        if (displayLanguage === 'bilingual' && viContent && enContent) {
+          currentTestContent =
+            formatTestHtmlForWord(viContent) +
+            `\n<br clear="all" style="page-break-before: always; mso-break-type: page-break;" />\n` +
+            formatTestHtmlForWord(enContent);
+        } else {
+          const rawContent = displayLanguage === 'en' ? (enContent || viContent) : (viContent || enContent);
+          if (!rawContent) return;
+          currentTestContent = formatTestHtmlForWord(rawContent);
+        }
 
         const htmlString = `<!DOCTYPE html>
-        <html lang="${displayLanguage}" xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+        <html lang="${displayLanguage === 'en' ? 'en' : 'vi'}" xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
         <head>
             <meta charset="UTF-8">
-            <title>${displayLanguage === 'en' ? 'Informatics Test' : 'Đề Kiểm Tra'}</title>
+            <title>${displayLanguage === 'bilingual' ? 'Đề Kiểm Tra Song Ngữ' : displayLanguage === 'en' ? 'Informatics Test' : 'Đề Kiểm Tra'}</title>
             <style>
                 @page {
                     size: 21.0cm 29.7cm; /* A4 */
@@ -1821,7 +1878,7 @@ ${sourceContent}`;
         else if (selectedSubject === 'Toán học') subjectPrefix = 'ToanHoc';
         else if (selectedSubject === 'Vật lí') subjectPrefix = 'VatLi';
         else if (selectedSubject === 'Sinh học') subjectPrefix = 'SinhHoc';
-        const langSuffix = displayLanguage === 'en' ? '_EN' : '';
+        const langSuffix = displayLanguage === 'bilingual' ? '_SongNgu' : displayLanguage === 'en' ? '_EN' : '';
         saveAs(blob as Blob, `De_Kiem_Tra_${subjectPrefix}_${gradeStr}_De_${currentTestIndex + 1}${langSuffix}.docx`);
       } catch (error) {
         console.error("Error creating DOCX:", error);
@@ -1833,9 +1890,14 @@ ${sourceContent}`;
   if (!isAuthenticated) return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
 
   if (totalGeneratedTests > 0) {
-    const currentTestContent = displayLanguage === 'en'
-      ? (generatedEnglishTests[currentTestIndex] || generatedTests[currentTestIndex])
-      : (generatedTests[currentTestIndex] || generatedEnglishTests[currentTestIndex]);
+    const viContent = generatedTests[currentTestIndex];
+    const enContent = generatedEnglishTests[currentTestIndex];
+    const currentTestContent =
+      displayLanguage === 'bilingual' && viContent && enContent
+        ? `${viContent}<hr style="border: 0; border-top: 2px dashed #94a3b8; margin: 32px 0;" />${enContent}`
+        : displayLanguage === 'en'
+          ? (enContent || viContent)
+          : (viContent || enContent);
     return (
       <div className="min-h-screen bg-gray-100 p-4 sm:p-6 lg:p-8">
         <style>{`
@@ -1946,19 +2008,41 @@ ${sourceContent}`;
               <button onClick={handleExportAnswerKey} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-xs sm:text-sm shadow-xs transition-all flex items-center space-x-1.5">
                 <span>Tải Đáp án (Excel)</span>
               </button>
-              <button
-                onClick={handleToggleLanguage}
-                disabled={isTranslating}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-purple-400 text-white rounded-lg font-semibold text-xs sm:text-sm shadow-xs transition-all flex items-center space-x-1.5"
-              >
-                {isTranslating ? (
-                  <span>Đang dịch...</span>
-                ) : displayLanguage === 'vi' ? (
-                  <span>{generatedEnglishTests[currentTestIndex] ? 'Xem đề Tiếng Anh' : 'Dịch sang Tiếng Anh'}</span>
-                ) : (
-                  <span>{generatedTests[currentTestIndex] ? 'Xem đề Tiếng Việt' : 'Dịch sang Tiếng Việt'}</span>
-                )}
-              </button>
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-300">
+                <button
+                  onClick={() => handleSelectDisplayLanguage('bilingual')}
+                  disabled={isTranslating}
+                  className={`px-3 py-1.5 rounded-md font-semibold text-xs sm:text-sm transition-all ${
+                    displayLanguage === 'bilingual'
+                      ? 'bg-purple-600 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  {isTranslating ? 'Đang dịch...' : 'Song ngữ (Việt - Anh)'}
+                </button>
+                <button
+                  onClick={() => handleSelectDisplayLanguage('vi')}
+                  disabled={isTranslating}
+                  className={`px-3 py-1.5 rounded-md font-semibold text-xs sm:text-sm transition-all ${
+                    displayLanguage === 'vi'
+                      ? 'bg-purple-600 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  Tiếng Việt
+                </button>
+                <button
+                  onClick={() => handleSelectDisplayLanguage('en')}
+                  disabled={isTranslating}
+                  className={`px-3 py-1.5 rounded-md font-semibold text-xs sm:text-sm transition-all ${
+                    displayLanguage === 'en'
+                      ? 'bg-purple-600 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  Tiếng Anh
+                </button>
+              </div>
               <button onClick={handleExportToDocx} className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-semibold text-xs sm:text-sm shadow-xs transition-all">
                 {isGeneratingDocx ? 'Đang tạo...' : 'Tải DOCX'}
               </button>
@@ -1978,54 +2062,14 @@ ${sourceContent}`;
   return (
     <div className="min-h-screen bg-gray-100 p-4 sm:p-6 lg:p-8">
       {isPasswordModalOpen && <PasswordModal onClose={() => setIsPasswordModalOpen(false)} onSave={handlePasswordChange} />}
-      <GuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
 
       <div className="max-w-7xl mx-auto bg-white rounded-lg shadow-lg p-6">
         <header className="flex flex-col sm:flex-row justify-between items-center mb-6 pb-4 border-b gap-4">
           <div className="text-left">
             <h1 className="text-2xl font-bold text-blue-800">
-              {activeViewTab === 'matrix' 
-                ? `MA TRẬN ĐỀ KIỂM TRA MÔN ${selectedSubject.toUpperCase()} LỚP ${selectedGrade}` 
-                : activeViewTab === 'standard_matrix'
-                ? `MA TRẬN NĂNG LỰC CHUẨN BỘ GIÁO DỤC VÀ ĐÀO TẠO (2 BẢNG)`
-                : 'BẢN ĐẶC TẢ ĐỀ THI CHUẨN BỘ GIÁO DỤC VÀ ĐÀO TẠO'}
+              {`MA TRẬN ĐỀ KIỂM TRA SONG NGỮ MÔN ${selectedSubject.toUpperCase()} LỚP ${selectedGrade}`}
             </h1>
             <p className="text-sm text-gray-600">Định hướng Đánh giá Năng lực • Bộ GD&ĐT (2025)</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-300">
-              <button
-                onClick={() => setActiveViewTab('matrix')}
-                className={`px-3 py-2 rounded-lg font-bold text-xs sm:text-sm transition-all ${
-                  activeViewTab === 'matrix' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Ma Trận Phân Bổ
-              </button>
-              <button
-                onClick={() => setActiveViewTab('standard_matrix')}
-                className={`px-3 py-2 rounded-lg font-bold text-xs sm:text-sm transition-all ${
-                  activeViewTab === 'standard_matrix' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Ma Trận Chuẩn 2 Bảng
-              </button>
-              <button
-                onClick={() => setActiveViewTab('specification')}
-                className={`px-3 py-2 rounded-lg font-bold text-xs sm:text-sm transition-all ${
-                  activeViewTab === 'specification' ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Bản Đặc Tả Chuẩn
-              </button>
-            </div>
-            <button
-              onClick={() => setIsGuideOpen(true)}
-              className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-bold text-sm rounded-xl shadow-md transition-all shrink-0"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>Cẩm Nang 2025</span>
-            </button>
           </div>
         </header>
         <div className="flex justify-between items-center mb-4 flex-wrap gap-4">
@@ -2035,9 +2079,10 @@ ${sourceContent}`;
                   <span className="text-sm font-semibold px-2">Ngôn ngữ đề:</span>
                   <select
                     value={examLanguage}
-                    onChange={(e) => setExamLanguage(e.target.value as 'en' | 'vi')}
+                    onChange={(e) => setExamLanguage(e.target.value as 'bilingual' | 'vi' | 'en')}
                     className="bg-white border rounded p-1 text-sm font-medium"
                   >
+                    <option value="bilingual">Song ngữ (Việt - Anh)</option>
                     <option value="en">Tiếng Anh</option>
                     <option value="vi">Tiếng Việt</option>
                   </select>
@@ -2050,10 +2095,12 @@ ${sourceContent}`;
               </div>
               <button onClick={handleGenerateTest} disabled={isGeneratingTest} className="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 text-white rounded-lg font-bold">
                 {isGeneratingTest
-                  ? `Đang tạo ${numberOfTestsToGenerate} đề...`
-                  : examLanguage === 'en'
-                    ? 'Tạo Đề Tiếng Anh'
-                    : 'Tạo Đề kiểm tra'}
+                  ? (generationProgress || `Đang tạo ${numberOfTestsToGenerate} đề...`)
+                  : examLanguage === 'bilingual'
+                    ? 'Tạo Đề Song Ngữ'
+                    : examLanguage === 'en'
+                      ? 'Tạo Đề Tiếng Anh'
+                      : 'Tạo Đề Tiếng Việt'}
               </button>
               <button onClick={handleExportSpecification} className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-xs sm:text-sm shadow-xs transition-all flex items-center space-x-1">
                 <span>Tải Bản đặc tả (Excel)</span>
@@ -2069,19 +2116,7 @@ ${sourceContent}`;
           </div>
         )}
         <main>
-          {activeViewTab === 'matrix' ? (
-            <ExamMatrixTable data={matrixData} totals={matrixTotals} scoreConfig={scoreConfig} onCellChange={handleMatrixCellChange} />
-          ) : activeViewTab === 'standard_matrix' ? (
-            <StandardCompetencyMatrixTable matrixData={matrixData} />
-          ) : (
-            <StandardSpecificationTable
-              matrixData={matrixData}
-              matrixTotals={matrixTotals}
-              scoreConfig={scoreConfig}
-              selectedGrade={selectedGrade}
-              onExportExcel={handleExportSpecification}
-            />
-          )}
+          <ExamMatrixTable data={matrixData} totals={matrixTotals} scoreConfig={scoreConfig} onCellChange={handleMatrixCellChange} />
         </main>
       </div>
     </div>
