@@ -29,8 +29,9 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, sessionMessag
         const data = await res.json().catch(() => null);
         if (!active) return;
         if (!res.ok || !data || typeof data.needsAdminSetup !== 'boolean') {
+          const serverDetail = data && typeof data.error === 'string' ? ` (${data.error})` : '';
           setError(
-            'Không tìm thấy máy chủ API (/api/auth/status). Nếu bạn đang chạy trên Vercel, hãy deploy lại bản cập nhật mới nhất có cấu hình api/ và vercel.json.'
+            `Không kết nối được máy chủ API (/api/auth/status - HTTP ${res.status})${serverDetail}. Hãy kiểm tra lại bản deploy trên Vercel.`
           );
           return;
         }
