@@ -356,7 +356,7 @@ function getIndicatorCodes(competency: 'NLa' | 'NLb' | 'NLc', level: 'know' | 'u
     return { primary: 'CC5', secondary: 'CC1' };
   }
 
-  // Chủ đề Tạo sản phẩm số / Trang Web / HTML / CSS / Phần mềm tạo web / Đồ họa
+  // Chủ đề Tạo sản phẩm số / Trang Web / HTML / CSS / Phần mềm tạo web / Đồ họa / Chỉnh sửa ảnh & Làm video
   if (
     t.includes('web') ||
     t.includes('html') ||
@@ -366,7 +366,16 @@ function getIndicatorCodes(competency: 'NLa' | 'NLb' | 'NLc', level: 'know' | 'u
     t.includes('sản phẩm số') ||
     t.includes('bảng tính') ||
     t.includes('trình chiếu') ||
-    t.includes('soạn thảo')
+    t.includes('soạn thảo') ||
+    t.includes('chỉnh sửa ảnh') ||
+    t.includes('ảnh động') ||
+    t.includes('làm video') ||
+    t.includes('làm phim') ||
+    t.includes('biên tập phim') ||
+    t.includes('phim hoạt hình') ||
+    t.includes('đồ họa') ||
+    t.includes('màu sắc') ||
+    t.includes('công cụ vẽ')
   ) {
     return { primary: 'CC3', secondary: 'CC3' };
   }

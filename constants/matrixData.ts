@@ -319,6 +319,91 @@ const grade11Data: Topic[] = [
             createEmptyUnit("Bài 30: Thiết lập thư viện cho chương trình"),
             createEmptyUnit("Bài 31: Thực hành thiết lập thư viện chương trình"),
         ]
+    },
+    {
+        topicName: "Tin học 11 Định hướng Tin học ứng dụng (ICT) - Chủ đề 6: Thực hành tạo và khai thác cơ sở dữ liệu",
+        units: [
+            createEmptyUnit("Bài 17: Quản trị cơ sở dữ liệu trên máy tính", {
+                know: 'Nhận biết được một số hệ quản trị CSDL quan hệ thông dụng (MySQL, MariaDB, PostgreSQL...) và phần mềm khách quản trị CSDL (HeidiSQL).',
+                understand: 'Giải thích được vai trò của phần mềm khách (client) trong việc kết nối, thao tác và quản trị CSDL trên máy tính.',
+                apply: 'Cài đặt, thiết lập kết nối và làm quen được với giao diện làm việc của hệ quản trị CSDL (MySQL và HeidiSQL).'
+            }),
+            createEmptyUnit("Bài 18: Thực hành xác định cấu trúc bảng và các trường khóa", {
+                know: 'Nêu được các thành phần cơ bản của cấu trúc bảng (tên trường, kiểu dữ liệu, kích thước, giá trị mặc định) và khái niệm khóa chính, khóa cấm trùng lặp (UNIQUE).',
+                understand: 'Phân tích được bài toán quản lí thực tế để xác định các bảng cần thiết, các trường dữ liệu và trường khóa phù hợp.',
+                apply: 'Thiết kế được cấu trúc các bảng và chỉ định đúng khóa chính, khóa ngoài cho một bài toán quản lí đơn giản.'
+            }),
+            createEmptyUnit("Bài 19: Thực hành tạo lập cơ sở dữ liệu và các bảng", {
+                know: 'Biết được quy trình và các thao tác cơ bản để tạo mới một CSDL và tạo bảng dữ liệu trong HeidiSQL/MySQL.',
+                understand: 'Hiểu được ý nghĩa của việc lựa chọn kiểu dữ liệu (INT, VARCHAR, DATE...) và thuộc tính (AUTO_INCREMENT, NOT NULL, PRIMARY KEY) khi tạo bảng.',
+                apply: 'Tạo lập được CSDL mới và các bảng dữ liệu cùng khóa chính theo cấu trúc đã thiết kế trên hệ quản trị CSDL.'
+            }),
+            createEmptyUnit("Bài 20: Thực hành tạo lập các bảng có khóa ngoài", {
+                know: 'Nêu được khái niệm khóa ngoài (FOREIGN KEY) và vai trò của khóa ngoài trong việc liên kết dữ liệu giữa các bảng.',
+                understand: 'Giải thích được các ràng buộc tham chiếu khi tạo khóa ngoài giữa bảng con và bảng cha.',
+                apply: 'Tạo lập được bảng có khóa ngoài và khai báo đúng mối liên kết tham chiếu giữa các bảng trong CSDL.'
+            }),
+            createEmptyUnit("Bài 21: Thực hành cập nhật và truy xuất dữ liệu các bảng", {
+                know: 'Biết được các thao tác cập nhật dữ liệu (thêm mới, chỉnh sửa, xóa bản ghi) và truy xuất dữ liệu trên một bảng đơn.',
+                understand: 'Hiểu được cú pháp và ý nghĩa của các mệnh đề truy vấn lọc, sắp xếp dữ liệu (SELECT, WHERE, ORDER BY) trên một bảng.',
+                apply: 'Thực hiện được việc nhập, sửa, xóa dữ liệu và truy xuất, tìm kiếm, sắp xếp dữ liệu trên từng bảng bằng công cụ trực quan hoặc câu lệnh SQL.'
+            }),
+            createEmptyUnit("Bài 22: Thực hành cập nhật bảng dữ liệu có tham chiếu", {
+                know: 'Nhận biết được các quy tắc kiểm soát toàn vẹn tham chiếu khi thêm, sửa, xóa bản ghi ở bảng có khóa ngoài.',
+                understand: 'Giải thích được nguyên nhân hệ quản trị CSDL ngăn chặn hoặc báo lỗi khi cập nhật dữ liệu vi phạm ràng buộc khóa ngoài.',
+                apply: 'Thực hiện cập nhật dữ liệu (thêm, sửa, xóa) chính xác trên các bảng có liên kết khóa ngoài mà vẫn đảm bảo toàn vẹn dữ liệu.'
+            }),
+            createEmptyUnit("Bài 23: Thực hành truy xuất dữ liệu qua liên kết các bảng", {
+                know: 'Biết được mục đích của việc kết nối nhiều bảng (JOIN) khi truy xuất thông tin tổng hợp trong CSDL quan hệ.',
+                understand: 'Hiểu được cách sử dụng phép nối INNER JOIN và điều kiện nối qua khóa chính – khóa ngoài trong câu lệnh SELECT.',
+                apply: 'Viết và thực thi được truy vấn kết xuất thông tin từ hai hay nhiều bảng có liên kết để giải quyết yêu cầu quản lí thực tế.'
+            }),
+            createEmptyUnit("Bài 24: Thực hành sao lưu dữ liệu", {
+                know: 'Nêu được mục đích, tầm quan trọng của việc sao lưu (backup) và phục hồi (restore) cơ sở dữ liệu.',
+                understand: 'Phân biệt được các tùy chọn sao lưu cấu trúc bảng, dữ liệu bảng và tệp kịch bản SQL (.sql).',
+                apply: 'Thực hiện được thao tác sao lưu CSDL ra tệp và phục hồi lại CSDL từ tệp sao lưu bằng công cụ quản trị CSDL.'
+            }),
+        ]
+    },
+    {
+        topicName: "Tin học 11 Định hướng Tin học ứng dụng (ICT) - Chủ đề 7: Phần mềm chỉnh sửa ảnh và làm video",
+        units: [
+            createEmptyUnit("Bài 25: Phần mềm chỉnh sửa ảnh", {
+                know: 'Nhận biết được chức năng cơ bản của phần mềm chỉnh sửa ảnh (như GIMP), giao diện làm việc và khái niệm lớp ảnh (Layer), độ phân giải.',
+                understand: 'Giải thích được ý nghĩa của độ phân giải ảnh (DPI/PPI), kích thước ảnh và các thao tác cắt (Crop), xoay (Rotate), biến đổi ảnh.',
+                apply: 'Thực hiện được các thao tác mở, cắt, xoay, thay đổi kích thước và xuất tệp ảnh phục vụ mục đích sử dụng.'
+            }),
+            createEmptyUnit("Bài 26: Công cụ tinh chỉnh màu sắc và công cụ chọn", {
+                know: 'Nêu được tác dụng của các công cụ chỉnh màu sắc (Brightness-Contrast, Color Balance, Hue-Saturation) và các công cụ tạo vùng chọn cơ bản.',
+                understand: 'Phân biệt được cách sử dụng các công cụ chọn (hình chữ nhật, hình elip, chọn tự do, chọn theo màu/Fuzzy Select) cho từng loại đối tượng ảnh.',
+                apply: 'Sử dụng được công cụ chọn và tinh chỉnh độ sáng, độ tương phản, cân bằng màu sắc để cải thiện chất lượng ảnh.'
+            }),
+            createEmptyUnit("Bài 27: Công cụ vẽ và một số ứng dụng", {
+                know: 'Nhận biết được các công cụ vẽ, tô màu (Paintbrush, Bucket Fill, Gradient), tẩy xóa và công cụ tẩy điểm ảnh/nhân bản (Clone, Healing).',
+                understand: 'Hiểu được vai trò của hệ thống lớp (Layers) khi vẽ, ghép ảnh và tẩy xóa chi tiết thừa trên ảnh.',
+                apply: 'Vận dụng được công cụ vẽ, tẩy xóa và lớp ảnh để phục chế, tẩy khuyết điểm hoặc thiết kế sản phẩm ảnh hoàn chỉnh.'
+            }),
+            createEmptyUnit("Bài 28: Tạo ảnh động", {
+                know: 'Nêu được nguyên lí tạo ảnh động (GIF) từ chuỗi các khung hình (frames/layers) hiển thị liên tiếp theo thời gian.',
+                understand: 'Giải thích được vai trò của thứ tự lớp ảnh, thời gian trễ giữa các khung hình và chế độ lặp khi tạo ảnh động.',
+                apply: 'Thiết kế và xuất được tệp ảnh động (GIF) hoàn chỉnh từ nhiều khung hình/lớp ảnh trong phần mềm chỉnh sửa ảnh.'
+            }),
+            createEmptyUnit("Bài 29: Khám phá phần mềm làm phim", {
+                know: 'Nhận biết được giao diện và các thành phần chính của phần mềm làm phim (như VideoPad/OpenShot): vùng tư liệu, cửa sổ xem trước, thanh thời gian (Timeline), các rãnh (Track).',
+                understand: 'Hiểu được quy trình cơ bản để tạo một dự án phim từ hình ảnh, đoạn video và tệp âm thanh.',
+                apply: 'Tạo được dự án mới, nhập tư liệu ảnh/video/âm thanh và sắp xếp lên các rãnh trên thanh thời gian.'
+            }),
+            createEmptyUnit("Bài 30: Biên tập phim", {
+                know: 'Nêu được các thao tác biên tập phim cơ bản: cắt ghép cảnh, chèn hiệu ứng chuyển cảnh (Transitions), thêm phụ đề/tiêu đề (Text) và lồng âm thanh.',
+                understand: 'Giải thích được cách căn chỉnh thời lượng hiển thị của hình ảnh, âm thanh và hiệu ứng để video mạch lạc, hấp dẫn.',
+                apply: 'Biên tập và xuất được đoạn phim hoàn chỉnh có chuyển cảnh, văn bản giới thiệu và âm thanh đồng bộ.'
+            }),
+            createEmptyUnit("Bài 31: Thực hành tạo phim hoạt hình", {
+                know: 'Biết được các bước xây dựng kịch bản ngắn và chuẩn bị tư liệu hình ảnh, âm thanh cho một đoạn phim hoạt hình đơn giản.',
+                understand: 'Hiểu được cách kết hợp giữa công cụ chỉnh sửa ảnh và phần mềm làm phim để tạo chuyển động, lời thoại và âm thanh nền.',
+                apply: 'Hoàn thiện và xuất bản được một đoạn phim hoạt hình ngắn có nội dung rõ ràng, thẩm mĩ bằng phần mềm làm phim.'
+            }),
+        ]
     }
 ];
 
