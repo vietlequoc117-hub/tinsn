@@ -34,9 +34,9 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
     setError(null);
 
     const trimmed = apiKey.trim();
-    if (!/^AIza[0-9A-Za-z_-]{16,}$/.test(trimmed)) {
+    if (!/^(?:AIza|AQ\.)[0-9A-Za-z._+/=-]{16,}$/.test(trimmed)) {
       setError(
-        'Gemini API Key không đúng định dạng (phải bắt đầu bằng "AIza", dài tối thiểu 20 ký tự, không có khoảng trắng).'
+        'Gemini API Key không đúng định dạng (bắt đầu bằng "AIza..." hoặc "AQ....", dài tối thiểu 20 ký tự, không có khoảng trắng).'
       );
       return;
     }
@@ -156,7 +156,7 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
                   required
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="AIzaSy..."
+                  placeholder="AIzaSy... hoặc AQ.Ab..."
                   className="w-full pl-3.5 pr-10 py-2.5 text-sm font-mono text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
                 />
                 <button

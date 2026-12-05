@@ -22,13 +22,29 @@ function extractUserApiKey(req: Request): string | null {
   const headerVal = Array.isArray(raw) ? raw[0] : raw;
   if (typeof headerVal !== 'string') return null;
   const trimmed = headerVal.trim();
-  if (trimmed.length < 20 || trimmed.length > 200 || /\s/.test(trimmed)) {
+  if (trimmed.length < 20 || trimmed.length > 512 || /\s/.test(trimmed)) {
     return null;
   }
-  if (!/^AIza[0-9A-Za-z_-]{16,}$/.test(trimmed)) {
+  if (!/^(?:AIza|AQ\.)[0-9A-Za-z._+/=-]{16,}$/.test(trimmed)) {
     return null;
   }
   return trimmed;
+}
+
+function isAqFormatKey(apiKey: string): boolean {
+  return apiKey.startsWith('AQ.');
+}
+
+function isAuthModeMismatchError(error: unknown): boolean {
+  const errObj = error as { status?: number; message?: string } | null;
+  const upper = `${errObj?.message ?? ''} ${String(error ?? '')}`.toUpperCase();
+  return (
+    errObj?.status === 401 ||
+    errObj?.status === 403 ||
+    upper.includes('UNAUTHENTICATED') ||
+    upper.includes('API_KEY_INVALID') ||
+    upper.includes('API KEYS ARE NOT SUPPORTED')
+  );
 }
 
 function maskApiKey(apiKey: string): string {
@@ -38,9 +54,10 @@ function maskApiKey(apiKey: string): string {
 
 // Always instantiate a fresh client strictly from the requesting user's personal API key.
 // NEVER reads or falls back to process.env.GEMINI_API_KEY.
-function createPersonalGeminiClient(userApiKey: string): GoogleGenAI {
+function createPersonalGeminiClient(userApiKey: string, useVertexExpress = false): GoogleGenAI {
   return new GoogleGenAI({
     apiKey: userApiKey,
+    ...(useVertexExpress ? { vertexai: true } : {}),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -108,8 +125,12 @@ function classifyPersonalGeminiError(error: unknown): ClassifiedGeminiError {
   };
 }
 
-async function generateTextWithPersonalKey(prompt: string, userApiKey: string): Promise<string> {
-  const ai = createPersonalGeminiClient(userApiKey);
+async function generateTextWithPersonalKey(
+  prompt: string,
+  userApiKey: string,
+  useVertexExpress = false
+): Promise<string> {
+  const ai = createPersonalGeminiClient(userApiKey, useVertexExpress);
   let attempts = 0;
 
   while (attempts < MAX_ATTEMPTS) {
@@ -125,6 +146,11 @@ async function generateTextWithPersonalKey(prompt: string, userApiKey: string): 
       });
       return response.text || '';
     } catch (error: unknown) {
+      // If an AQ. key fails auth on standard Gemini Developer API, retry automatically via Vertex Express mode
+      if (!useVertexExpress && isAqFormatKey(userApiKey) && isAuthModeMismatchError(error)) {
+        return generateTextWithPersonalKey(prompt, userApiKey, true);
+      }
+
       attempts++;
       const errObj = error as { status?: number; message?: string } | null;
       const errorStr = `${errObj?.message ?? ''} ${String(error)}`.toUpperCase();
@@ -168,7 +194,7 @@ async function handleGeminiTextRequest(req: Request, res: Response): Promise<voi
   if (!userApiKey) {
     res.status(401).json({
       error:
-        'Bạn bắt buộc phải nhập Gemini API Key cá nhân (bắt đầu bằng "AIza") để tạo hoặc dịch đề. Hệ thống không sử dụng API Key của Admin.',
+        'Bạn bắt buộc phải nhập Gemini API Key cá nhân (bắt đầu bằng "AIza..." hoặc "AQ....") để tạo hoặc dịch đề. Hệ thống không sử dụng API Key của Admin.',
       code: 'USER_API_KEY_REQUIRED',
     });
     return;
@@ -214,14 +240,14 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
   if (!userApiKey) {
     res.status(400).json({
       error:
-        'Gemini API Key không đúng định dạng (phải bắt đầu bằng "AIza", dài tối thiểu 20 ký tự, không có khoảng trắng).',
+        'Gemini API Key không đúng định dạng (bắt đầu bằng "AIza..." hoặc "AQ....", dài tối thiểu 20 ký tự, không có khoảng trắng).',
       code: 'INVALID_API_KEY_FORMAT',
     });
     return;
   }
 
-  try {
-    const ai = createPersonalGeminiClient(userApiKey);
+  const pingWithClient = async (useVertexExpress: boolean) => {
+    const ai = createPersonalGeminiClient(userApiKey, useVertexExpress);
     await ai.models.generateContent({
       model: DEFAULT_MODEL,
       contents: 'Reply with OK',
@@ -231,8 +257,26 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
         },
       },
     });
+  };
+
+  try {
+    await pingWithClient(false);
     res.json({ ok: true, maskedApiKey: maskApiKey(userApiKey) });
   } catch (error: unknown) {
+    if (isAqFormatKey(userApiKey) && isAuthModeMismatchError(error)) {
+      try {
+        await pingWithClient(true);
+        res.json({ ok: true, maskedApiKey: maskApiKey(userApiKey) });
+        return;
+      } catch (vertexErr: unknown) {
+        const classified = classifyPersonalGeminiError(vertexErr);
+        res.status(classified.status).json({
+          error: classified.message,
+          code: classified.code,
+        });
+        return;
+      }
+    }
     const classified = classifyPersonalGeminiError(error);
     res.status(classified.status).json({
       error: classified.message,
