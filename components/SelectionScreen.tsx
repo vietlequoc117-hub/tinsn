@@ -310,7 +310,7 @@ const SelectionScreen: React.FC<SelectionScreenProps> = ({ onGenerate }) => {
             onClick={handleSubmit}
             className="w-full sm:w-auto px-8 py-3 bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white font-bold text-lg rounded-xl shadow-lg transition transform hover:-translate-y-0.5"
           >
-            Tạo Ma Trận Đề Kiểm Tra ({subject})
+            Tạo Ma Trận
           </button>
         </div>
       </div>
