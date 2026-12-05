@@ -22,10 +22,10 @@ function extractUserApiKey(req: Request): string | null {
   const headerVal = Array.isArray(raw) ? raw[0] : raw;
   if (typeof headerVal !== 'string') return null;
   const trimmed = headerVal.trim();
-  if (trimmed.length < 20 || trimmed.length > 512 || /\s/.test(trimmed)) {
+  if (trimmed.length < 10 || trimmed.length > 512 || /\s/.test(trimmed)) {
     return null;
   }
-  if (!/^(?:AIza|AQ\.)[0-9A-Za-z._+/=-]{16,}$/.test(trimmed)) {
+  if (!/^[\x21-\x7E]+$/.test(trimmed)) {
     return null;
   }
   return trimmed;
@@ -39,11 +39,14 @@ function isAuthModeMismatchError(error: unknown): boolean {
   const errObj = error as { status?: number; message?: string } | null;
   const upper = `${errObj?.message ?? ''} ${String(error ?? '')}`.toUpperCase();
   return (
+    errObj?.status === 400 ||
     errObj?.status === 401 ||
     errObj?.status === 403 ||
     upper.includes('UNAUTHENTICATED') ||
     upper.includes('API_KEY_INVALID') ||
-    upper.includes('API KEYS ARE NOT SUPPORTED')
+    upper.includes('API KEY') ||
+    upper.includes('API KEYS ARE NOT SUPPORTED') ||
+    upper.includes('PERMISSION_DENIED')
   );
 }
 
@@ -81,13 +84,15 @@ function classifyPersonalGeminiError(error: unknown): ClassifiedGeminiError {
   }
 
   if (
+    errObj?.status === 401 ||
     errObj?.status === 403 ||
+    upper.includes('UNAUTHENTICATED') ||
     upper.includes('PERMISSION_DENIED') ||
     upper.includes('API_KEY_INVALID') ||
     (errObj?.status === 400 && upper.includes('API KEY'))
   ) {
     return {
-      status: errObj?.status === 400 ? 400 : 403,
+      status: errObj?.status === 400 ? 400 : errObj?.status === 401 ? 401 : 403,
       code: upper.includes('API_KEY_INVALID') ? 'API_KEY_INVALID' : 'PERMISSION_DENIED',
       message:
         'Gemini API Key cá nhân của bạn không hợp lệ hoặc không có quyền truy cập. Vui lòng kiểm tra và nhập lại API Key đúng.',
@@ -240,7 +245,7 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
   if (!userApiKey) {
     res.status(400).json({
       error:
-        'Gemini API Key không đúng định dạng (bắt đầu bằng "AIza..." hoặc "AQ....", dài tối thiểu 20 ký tự, không có khoảng trắng).',
+        'Gemini API Key không hợp lệ (cần dài tối thiểu 10 ký tự và không chứa khoảng trắng).',
       code: 'INVALID_API_KEY_FORMAT',
     });
     return;

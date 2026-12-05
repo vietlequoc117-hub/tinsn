@@ -34,9 +34,9 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
     setError(null);
 
     const trimmed = apiKey.trim();
-    if (!/^(?:AIza|AQ\.)[0-9A-Za-z._+/=-]{16,}$/.test(trimmed)) {
+    if (trimmed.length < 10 || trimmed.length > 512 || !/^[\x21-\x7E]+$/.test(trimmed)) {
       setError(
-        'Gemini API Key không đúng định dạng (bắt đầu bằng "AIza..." hoặc "AQ....", dài tối thiểu 20 ký tự, không có khoảng trắng).'
+        'Gemini API Key không hợp lệ (cần dài tối thiểu 10 ký tự và không chứa khoảng trắng).'
       );
       return;
     }
