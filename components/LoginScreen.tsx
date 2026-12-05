@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ExternalLink, Eye, EyeOff, KeyRound, ShieldAlert } from 'lucide-react';
 
 interface LoginScreenProps {
-  onApiKeyVerified: (apiKey: string) => void;
+  onApiKeyVerified: (apiKey: string, apiMode?: 'standard' | 'vertex') => void;
   onContinueBrowseOnly: () => void;
   noticeMessage?: string | null;
 }
@@ -54,7 +54,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
         }
         return;
       }
-      onApiKeyVerified(trimmed);
+      onApiKeyVerified(trimmed, data.mode === 'vertex' ? 'vertex' : 'standard');
     } catch {
       setError('Lỗi kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.');
     } finally {

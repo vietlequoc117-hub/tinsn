@@ -12,7 +12,7 @@ import {
 
 interface GeminiKeyModalProps {
   currentMaskedKey: string | null;
-  onSaveKey: (apiKey: string) => void;
+  onSaveKey: (apiKey: string, apiMode?: 'standard' | 'vertex') => void;
   onClearKey: () => void;
   onClose: () => void;
 }
@@ -67,7 +67,7 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
         return;
       }
 
-      onSaveKey(trimmed);
+      onSaveKey(trimmed, data.mode === 'vertex' ? 'vertex' : 'standard');
       onClose();
     } catch {
       setError('Lỗi kết nối tới máy chủ. Vui lòng thử lại.');

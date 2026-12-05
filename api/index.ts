@@ -4,8 +4,10 @@ import type { NextFunction, Request, Response } from 'express';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 const DEFAULT_MODEL = 'gemini-4-hydrogen';
-const MAX_ATTEMPTS = 4;
+const MAX_ATTEMPTS = 2;
 const MAX_PROMPT_LENGTH = 250_000;
+
+type ApiKeyMode = 'standard' | 'vertex';
 
 interface ClassifiedGeminiError {
   status: number;
@@ -31,6 +33,12 @@ function extractUserApiKey(req: Request): string | null {
   return trimmed;
 }
 
+function extractPreferredMode(req: Request): ApiKeyMode {
+  const raw = req.headers['x-gemini-api-mode'];
+  const val = (Array.isArray(raw) ? raw[0] : raw)?.trim().toLowerCase();
+  return val === 'vertex' ? 'vertex' : 'standard';
+}
+
 function isAqFormatKey(apiKey: string): boolean {
   return apiKey.startsWith('AQ.');
 }
@@ -47,6 +55,21 @@ function isAuthModeMismatchError(error: unknown): boolean {
     upper.includes('API KEY') ||
     upper.includes('API KEYS ARE NOT SUPPORTED') ||
     upper.includes('PERMISSION_DENIED')
+  );
+}
+
+function isRetryableTransientError(error: unknown): boolean {
+  const errObj = error as { status?: number; message?: string } | null;
+  const errorStr = `${errObj?.message ?? ''} ${String(error ?? '')}`.toUpperCase();
+  return (
+    errObj?.status === 429 ||
+    errObj?.status === 503 ||
+    errObj?.status === 504 ||
+    errorStr.includes('429') ||
+    errorStr.includes('RESOURCE_EXHAUSTED') ||
+    errorStr.includes('503') ||
+    errorStr.includes('UNAVAILABLE') ||
+    errorStr.includes('DEADLINE_EXCEEDED')
   );
 }
 
@@ -115,6 +138,14 @@ function classifyPersonalGeminiError(error: unknown): ClassifiedGeminiError {
     };
   }
 
+  if (errObj?.status === 504 || upper.includes('DEADLINE_EXCEEDED')) {
+    return {
+      status: 504,
+      code: 'TIMEOUT',
+      message: 'Yêu cầu tạo đề mất quá nhiều thời gian phản hồi. Vui lòng thử lại (nên tạo 1 đề/lần).',
+    };
+  }
+
   if (errObj?.status === 400) {
     return {
       status: 400,
@@ -128,56 +159,6 @@ function classifyPersonalGeminiError(error: unknown): ClassifiedGeminiError {
     code: 'UPSTREAM_ERROR',
     message: 'Không thể kết nối tới dịch vụ Gemini. Vui lòng kiểm tra lại API Key và thử lại.',
   };
-}
-
-async function generateTextWithPersonalKey(
-  prompt: string,
-  userApiKey: string,
-  useVertexExpress = false
-): Promise<string> {
-  const ai = createPersonalGeminiClient(userApiKey, useVertexExpress);
-  let attempts = 0;
-
-  while (attempts < MAX_ATTEMPTS) {
-    try {
-      const response = await ai.models.generateContent({
-        model: DEFAULT_MODEL,
-        contents: prompt,
-        config: {
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.MEDIUM,
-          },
-        },
-      });
-      return response.text || '';
-    } catch (error: unknown) {
-      // If an AQ. key fails auth on standard Gemini Developer API, retry automatically via Vertex Express mode
-      if (!useVertexExpress && isAqFormatKey(userApiKey) && isAuthModeMismatchError(error)) {
-        return generateTextWithPersonalKey(prompt, userApiKey, true);
-      }
-
-      attempts++;
-      const errObj = error as { status?: number; message?: string } | null;
-      const errorStr = `${errObj?.message ?? ''} ${String(error)}`.toUpperCase();
-      const isRetryable =
-        errObj?.status === 429 ||
-        errObj?.status === 503 ||
-        errObj?.status === 504 ||
-        errorStr.includes('429') ||
-        errorStr.includes('RESOURCE_EXHAUSTED') ||
-        errorStr.includes('503') ||
-        errorStr.includes('UNAVAILABLE') ||
-        errorStr.includes('DEADLINE_EXCEEDED');
-
-      if (isRetryable && attempts < MAX_ATTEMPTS) {
-        await delay(3000 * attempts);
-        continue;
-      }
-      throw error;
-    }
-  }
-
-  return '';
 }
 
 function validatePromptPayload(body: unknown): { prompt?: string; error?: string } {
@@ -194,12 +175,51 @@ function validatePromptPayload(body: unknown): { prompt?: string; error?: string
   return { prompt };
 }
 
-async function handleGeminiTextRequest(req: Request, res: Response): Promise<void> {
+async function openGeminiStream(
+  prompt: string,
+  userApiKey: string,
+  thinkingLevel: ThinkingLevel,
+  useVertexExpress: boolean
+) {
+  let attempts = 0;
+  while (attempts < MAX_ATTEMPTS) {
+    try {
+      const ai = createPersonalGeminiClient(userApiKey, useVertexExpress);
+      const stream = await ai.models.generateContentStream({
+        model: DEFAULT_MODEL,
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel },
+        },
+      });
+      const iterator = stream[Symbol.asyncIterator]();
+      const firstResult = await iterator.next();
+      return { iterator, firstResult };
+    } catch (error: unknown) {
+      if (!useVertexExpress && isAqFormatKey(userApiKey) && isAuthModeMismatchError(error)) {
+        return openGeminiStream(prompt, userApiKey, thinkingLevel, true);
+      }
+      attempts++;
+      if (isRetryableTransientError(error) && attempts < MAX_ATTEMPTS) {
+        await delay(1500);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error('Không thể khởi tạo luồng phản hồi từ Gemini.');
+}
+
+async function handleGeminiStreamRequest(
+  req: Request,
+  res: Response,
+  thinkingLevel: ThinkingLevel
+): Promise<void> {
   const userApiKey = extractUserApiKey(req);
   if (!userApiKey) {
     res.status(401).json({
       error:
-        'Bạn bắt buộc phải nhập Gemini API Key cá nhân (bắt đầu bằng "AIza..." hoặc "AQ....") để tạo hoặc dịch đề. Hệ thống không sử dụng API Key của Admin.',
+        'Bạn bắt buộc phải nhập Gemini API Key cá nhân của riêng mình để tạo hoặc dịch đề. Hệ thống không sử dụng API Key của Admin.',
       code: 'USER_API_KEY_REQUIRED',
     });
     return;
@@ -214,16 +234,54 @@ async function handleGeminiTextRequest(req: Request, res: Response): Promise<voi
     return;
   }
 
+  const useVertexExpress = extractPreferredMode(req) === 'vertex';
+
+  let startedStreaming = false;
   try {
-    const text = await generateTextWithPersonalKey(validation.prompt, userApiKey);
-    res.json({ text });
+    const { iterator, firstResult } = await openGeminiStream(
+      validation.prompt,
+      userApiKey,
+      thinkingLevel,
+      useVertexExpress
+    );
+
+    startedStreaming = true;
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write(JSON.stringify({ k: 1 }) + '\n');
+
+    if (!firstResult.done) {
+      const firstPiece = firstResult.value?.text || '';
+      if (firstPiece) {
+        res.write(JSON.stringify({ t: firstPiece }) + '\n');
+      }
+      while (true) {
+        const next = await iterator.next();
+        if (next.done) break;
+        const piece = next.value?.text || '';
+        if (piece) {
+          res.write(JSON.stringify({ t: piece }) + '\n');
+        }
+      }
+    }
+
+    res.write(JSON.stringify({ done: true }) + '\n');
+    res.end();
   } catch (error: unknown) {
     const classified = classifyPersonalGeminiError(error);
     console.error(`Gemini API route error [${classified.code}]`);
-    res.status(classified.status).json({
-      error: classified.message,
-      code: classified.code,
-    });
+    if (!startedStreaming && !res.headersSent) {
+      res.status(classified.status).json({
+        error: classified.message,
+        code: classified.code,
+      });
+    } else {
+      res.write(JSON.stringify({ error: classified.message, code: classified.code }) + '\n');
+      res.end();
+    }
   }
 }
 
@@ -258,7 +316,7 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
       contents: 'Reply with OK',
       config: {
         thinkingConfig: {
-          thinkingLevel: ThinkingLevel.LOW,
+          thinkingLevel: ThinkingLevel.MINIMAL,
         },
       },
     });
@@ -266,12 +324,12 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
 
   try {
     await pingWithClient(false);
-    res.json({ ok: true, maskedApiKey: maskApiKey(userApiKey) });
+    res.json({ ok: true, maskedApiKey: maskApiKey(userApiKey), mode: 'standard' as ApiKeyMode });
   } catch (error: unknown) {
     if (isAqFormatKey(userApiKey) && isAuthModeMismatchError(error)) {
       try {
         await pingWithClient(true);
-        res.json({ ok: true, maskedApiKey: maskApiKey(userApiKey) });
+        res.json({ ok: true, maskedApiKey: maskApiKey(userApiKey), mode: 'vertex' as ApiKeyMode });
         return;
       } catch (vertexErr: unknown) {
         const classified = classifyPersonalGeminiError(vertexErr);
@@ -290,8 +348,13 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/gemini/generate', handleGeminiTextRequest);
-app.post('/api/gemini/translate', handleGeminiTextRequest);
+// Use LOW thinking for exam generation and MINIMAL for translation + streaming NDJSON to prevent 504 timeouts on Vercel
+app.post('/api/gemini/generate', (req: Request, res: Response) => {
+  void handleGeminiStreamRequest(req, res, ThinkingLevel.LOW);
+});
+app.post('/api/gemini/translate', (req: Request, res: Response) => {
+  void handleGeminiStreamRequest(req, res, ThinkingLevel.MINIMAL);
+});
 
 app.use('/api', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found.' });

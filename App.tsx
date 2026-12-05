@@ -66,35 +66,89 @@ const maskApiKeyDisplay = (apiKey: string): string => {
 const callGeminiApi = async (
   endpoint: '/api/gemini/generate' | '/api/gemini/translate',
   prompt: string,
-  userApiKey: string
+  userApiKey: string,
+  apiMode: 'standard' | 'vertex' = 'standard'
 ): Promise<string> => {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'X-Gemini-Api-Key': userApiKey,
+      'X-Gemini-Api-Mode': apiMode,
     },
     body: JSON.stringify({ prompt }),
   });
 
-  const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    const payload = await response.json().catch(() => null);
     const serverMessage =
       payload && typeof payload.error === 'string' && payload.error.trim()
         ? payload.error
-        : `Lỗi máy chủ (${response.status}). Vui lòng thử lại.`;
+        : response.status === 504
+          ? 'Máy chủ xử lý quá thời gian cho phép (504). Vui lòng thử lại (nên chọn tạo 1 đề/lần).'
+          : `Lỗi máy chủ (${response.status}). Vui lòng thử lại.`;
     const err = new Error(serverMessage) as ApiRequestError;
     err.status = response.status;
-    err.code = typeof payload?.code === 'string' ? payload.code : undefined;
+    err.code = typeof payload?.code === 'string' ? payload.code : response.status === 504 ? 'TIMEOUT' : undefined;
     throw err;
   }
 
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('application/x-ndjson') && response.body) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let fullText = '';
+
+    const processLine = (rawLine: string) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      let parsed: { t?: unknown; error?: unknown; code?: unknown } | null = null;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+        const err = new Error(parsed.error) as ApiRequestError;
+        err.code = typeof parsed.code === 'string' ? parsed.code : undefined;
+        throw err;
+      }
+      if (parsed && typeof parsed.t === 'string') {
+        fullText += parsed.t;
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) {
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          processLine(line);
+        }
+      }
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          processLine(buffer);
+        }
+        break;
+      }
+    }
+
+    return fullText;
+  }
+
+  const payload = await response.json().catch(() => null);
   return typeof payload?.text === 'string' ? payload.text : '';
 };
 
 const App: React.FC = () => {
   // Strictly in-memory personal Gemini API key (never stored in localStorage or server DB)
   const [userApiKey, setUserApiKey] = useState<string | null>(null);
+  const [userApiMode, setUserApiMode] = useState<'standard' | 'vertex'>('standard');
   const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
   const [entryNotice, setEntryNotice] = useState<string | null>(null);
   const [isGeminiKeyModalOpen, setIsGeminiKeyModalOpen] = useState<boolean>(false);
@@ -133,8 +187,9 @@ const App: React.FC = () => {
     }
   }, []);
 
-  const handleApiKeyVerified = (apiKey: string) => {
+  const handleApiKeyVerified = (apiKey: string, apiMode: 'standard' | 'vertex' = 'standard') => {
     setUserApiKey(apiKey);
+    setUserApiMode(apiMode);
     setHasEnteredApp(true);
     setEntryNotice(null);
     setGenerationError(null);
@@ -142,6 +197,7 @@ const App: React.FC = () => {
 
   const handleExitAndClearKey = () => {
     setUserApiKey(null);
+    setUserApiMode('standard');
     setHasEnteredApp(false);
     setIsGeminiKeyModalOpen(false);
     setGenerationError(null);
@@ -1459,7 +1515,7 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
             : `Đang tạo đề ${i + 1}/${numberOfTestsToGenerate}...`
         );
         const tfPlan = generateDynamicTfPlan(i, numTfQuestions);
-        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan), userApiKey);
+        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan), userApiKey, userApiMode);
 
         // 1. Trích xuất bảng đáp án từ khối JSON nếu có
         let parsedKey: ParsedAnswers | null = null;
@@ -1601,7 +1657,7 @@ ${sourceContent}`;
       err.code = 'USER_API_KEY_REQUIRED';
       throw err;
     }
-    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt, userApiKey);
+    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt, userApiKey, userApiMode);
 
     let cleanTranslatedHtml = (responseText || "")
       .replace(/```json_answers[\s\S]*?```/gi, '')
@@ -2020,11 +2076,15 @@ ${sourceContent}`;
     isGeminiKeyModalOpen ? (
       <GeminiKeyModal
         currentMaskedKey={maskedKey}
-        onSaveKey={(newKey) => {
+        onSaveKey={(newKey, apiMode = 'standard') => {
           setUserApiKey(newKey);
+          setUserApiMode(apiMode);
           setGenerationError(null);
         }}
-        onClearKey={() => setUserApiKey(null)}
+        onClearKey={() => {
+          setUserApiKey(null);
+          setUserApiMode('standard');
+        }}
         onClose={() => setIsGeminiKeyModalOpen(false)}
       />
     ) : null;
