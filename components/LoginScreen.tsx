@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ExternalLink, Eye, EyeOff, KeyRound, ShieldAlert } from 'lucide-react';
 
 interface LoginScreenProps {
-  onApiKeyVerified: (apiKey: string, apiMode?: 'standard' | 'vertex') => void;
+  onApiKeyVerified: (apiKey: string, apiMode?: 'standard' | 'vertex', apiModel?: string) => void;
   onContinueBrowseOnly: () => void;
   noticeMessage?: string | null;
 }
@@ -22,16 +22,16 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
     e.preventDefault();
     setError(null);
 
-    const trimmed = apiKey.trim();
-    if (trimmed.length < 10 || trimmed.length > 512 || !/^[\x21-\x7E]+$/.test(trimmed)) {
+    const cleaned = apiKey.replace(/[\s\u200B-\u200D\uFEFF]/g, '');
+    if (cleaned.length < 10 || cleaned.length > 512 || !/^[\x21-\x7E]+$/.test(cleaned)) {
       setError(
-        'Gemini API Key không hợp lệ (cần dài tối thiểu 10 ký tự và không chứa khoảng trắng).'
+        'Gemini API Key không hợp lệ (cần dài tối thiểu 10 ký tự và không chứa ký tự lạ).'
       );
       return;
     }
 
     if (!verifyBeforeEnter) {
-      onApiKeyVerified(trimmed);
+      onApiKeyVerified(cleaned, cleaned.startsWith('AQ.') ? 'vertex' : 'standard');
       return;
     }
 
@@ -41,7 +41,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Gemini-Api-Key': trimmed,
+          'X-Gemini-Api-Key': cleaned,
         },
         body: JSON.stringify({}),
       });
@@ -54,7 +54,11 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
         }
         return;
       }
-      onApiKeyVerified(trimmed, data.mode === 'vertex' ? 'vertex' : 'standard');
+      onApiKeyVerified(
+        cleaned,
+        data.mode === 'vertex' ? 'vertex' : 'standard',
+        typeof data.model === 'string' ? data.model : undefined
+      );
     } catch {
       setError('Lỗi kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.');
     } finally {

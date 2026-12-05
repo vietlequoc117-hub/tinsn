@@ -12,7 +12,7 @@ import {
 
 interface GeminiKeyModalProps {
   currentMaskedKey: string | null;
-  onSaveKey: (apiKey: string, apiMode?: 'standard' | 'vertex') => void;
+  onSaveKey: (apiKey: string, apiMode?: 'standard' | 'vertex', apiModel?: string) => void;
   onClearKey: () => void;
   onClose: () => void;
 }
@@ -33,16 +33,16 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    const trimmed = apiKey.trim();
-    if (trimmed.length < 10 || trimmed.length > 512 || !/^[\x21-\x7E]+$/.test(trimmed)) {
+    const cleaned = apiKey.replace(/[\s\u200B-\u200D\uFEFF]/g, '');
+    if (cleaned.length < 10 || cleaned.length > 512 || !/^[\x21-\x7E]+$/.test(cleaned)) {
       setError(
-        'Gemini API Key không hợp lệ (cần dài tối thiểu 10 ký tự và không chứa khoảng trắng).'
+        'Gemini API Key không hợp lệ (cần dài tối thiểu 10 ký tự và không chứa ký tự lạ).'
       );
       return;
     }
 
     if (!verifyBeforeSave) {
-      onSaveKey(trimmed);
+      onSaveKey(cleaned, cleaned.startsWith('AQ.') ? 'vertex' : 'standard');
       onClose();
       return;
     }
@@ -53,7 +53,7 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Gemini-Api-Key': trimmed,
+          'X-Gemini-Api-Key': cleaned,
         },
         body: JSON.stringify({}),
       });
@@ -67,7 +67,11 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
         return;
       }
 
-      onSaveKey(trimmed, data.mode === 'vertex' ? 'vertex' : 'standard');
+      onSaveKey(
+        cleaned,
+        data.mode === 'vertex' ? 'vertex' : 'standard',
+        typeof data.model === 'string' ? data.model : undefined
+      );
       onClose();
     } catch {
       setError('Lỗi kết nối tới máy chủ. Vui lòng thử lại.');
