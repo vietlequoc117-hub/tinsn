@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { ExternalLink, Eye, EyeOff, KeyRound, ShieldAlert } from 'lucide-react';
 
 interface LoginScreenProps {
-  onApiKeyVerified: (apiKey: string, apiMode?: 'standard' | 'vertex', apiModel?: string) => void;
+  onApiKeyVerified: (
+    apiKey: string,
+    apiMode?: 'standard' | 'vertex',
+    apiModel?: string,
+    apiVersion?: 'default' | 'v1beta'
+  ) => void;
   onContinueBrowseOnly: () => void;
   noticeMessage?: string | null;
 }
@@ -17,10 +22,12 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
   const [verifyBeforeEnter, setVerifyBeforeEnter] = useState(true);
   const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [enableApiUrl, setEnableApiUrl] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setEnableApiUrl(null);
 
     const cleaned = apiKey.replace(/[\s\u200B-\u200D\uFEFF]/g, '');
     if (cleaned.length < 10 || cleaned.length > 512 || !/^[\x21-\x7E]+$/.test(cleaned)) {
@@ -31,7 +38,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
     }
 
     if (!verifyBeforeEnter) {
-      onApiKeyVerified(cleaned, cleaned.startsWith('AQ.') ? 'vertex' : 'standard');
+      onApiKeyVerified(cleaned, 'standard', undefined, 'v1beta');
       return;
     }
 
@@ -51,13 +58,17 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
           setError(`Không thể kết nối máy chủ API (HTTP ${res.status}). Vui lòng thử lại.`);
         } else {
           setError(data.error || 'Gemini API Key không hợp lệ hoặc không thể kết nối.');
+          if (typeof data.enableApiUrl === 'string' && data.enableApiUrl.startsWith('https://')) {
+            setEnableApiUrl(data.enableApiUrl);
+          }
         }
         return;
       }
       onApiKeyVerified(
         cleaned,
         data.mode === 'vertex' ? 'vertex' : 'standard',
-        typeof data.model === 'string' ? data.model : undefined
+        typeof data.model === 'string' ? data.model : undefined,
+        data.apiVersion === 'v1beta' ? 'v1beta' : 'default'
       );
     } catch {
       setError('Lỗi kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.');
@@ -145,8 +156,30 @@ const LoginScreen: React.FC<LoginScreenProps> = ({
           </label>
 
           {error && (
-            <div className="text-sm text-red-700 bg-red-50 p-3 rounded-lg border border-red-200">
-              {error}
+            <div className="text-sm text-red-700 bg-red-50 p-3 rounded-lg border border-red-200 space-y-2.5">
+              <div>{error}</div>
+              {enableApiUrl && (
+                <div className="flex flex-col gap-2 pt-1">
+                  <a
+                    href={enableApiUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg transition"
+                  >
+                    <span>Mở Google Cloud để bật API cho Project này (1 chạm)</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 hover:bg-blue-50 rounded-lg transition"
+                  >
+                    <span>Hoặc tạo Gemini API Key miễn phí tại Google AI Studio</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                </div>
+              )}
             </div>
           )}
 

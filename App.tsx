@@ -68,7 +68,8 @@ const callGeminiApi = async (
   prompt: string,
   userApiKey: string,
   apiMode: 'standard' | 'vertex' = 'standard',
-  apiModel?: string
+  apiModel?: string,
+  apiVersion?: 'default' | 'v1beta'
 ): Promise<string> => {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -77,6 +78,9 @@ const callGeminiApi = async (
   };
   if (apiModel) {
     headers['X-Gemini-Model'] = apiModel;
+  }
+  if (apiVersion) {
+    headers['X-Gemini-Api-Version'] = apiVersion;
   }
 
   const response = await fetch(endpoint, {
@@ -156,6 +160,7 @@ const App: React.FC = () => {
   const [userApiKey, setUserApiKey] = useState<string | null>(null);
   const [userApiMode, setUserApiMode] = useState<'standard' | 'vertex'>('standard');
   const [userApiModel, setUserApiModel] = useState<string | undefined>(undefined);
+  const [userApiVersion, setUserApiVersion] = useState<'default' | 'v1beta' | undefined>(undefined);
   const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
   const [entryNotice, setEntryNotice] = useState<string | null>(null);
   const [isGeminiKeyModalOpen, setIsGeminiKeyModalOpen] = useState<boolean>(false);
@@ -197,11 +202,13 @@ const App: React.FC = () => {
   const handleApiKeyVerified = (
     apiKey: string,
     apiMode: 'standard' | 'vertex' = 'standard',
-    apiModel?: string
+    apiModel?: string,
+    apiVersion?: 'default' | 'v1beta'
   ) => {
     setUserApiKey(apiKey);
     setUserApiMode(apiMode);
     setUserApiModel(apiModel);
+    setUserApiVersion(apiVersion);
     setHasEnteredApp(true);
     setEntryNotice(null);
     setGenerationError(null);
@@ -211,6 +218,7 @@ const App: React.FC = () => {
     setUserApiKey(null);
     setUserApiMode('standard');
     setUserApiModel(undefined);
+    setUserApiVersion(undefined);
     setHasEnteredApp(false);
     setIsGeminiKeyModalOpen(false);
     setGenerationError(null);
@@ -1528,7 +1536,7 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
             : `Đang tạo đề ${i + 1}/${numberOfTestsToGenerate}...`
         );
         const tfPlan = generateDynamicTfPlan(i, numTfQuestions);
-        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan), userApiKey, userApiMode, userApiModel);
+        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan), userApiKey, userApiMode, userApiModel, userApiVersion);
 
         // 1. Trích xuất bảng đáp án từ khối JSON nếu có
         let parsedKey: ParsedAnswers | null = null;
@@ -1670,7 +1678,7 @@ ${sourceContent}`;
       err.code = 'USER_API_KEY_REQUIRED';
       throw err;
     }
-    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt, userApiKey, userApiMode, userApiModel);
+    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt, userApiKey, userApiMode, userApiModel, userApiVersion);
 
     let cleanTranslatedHtml = (responseText || "")
       .replace(/```json_answers[\s\S]*?```/gi, '')
@@ -2089,16 +2097,18 @@ ${sourceContent}`;
     isGeminiKeyModalOpen ? (
       <GeminiKeyModal
         currentMaskedKey={maskedKey}
-        onSaveKey={(newKey, apiMode = 'standard', apiModel) => {
+        onSaveKey={(newKey, apiMode = 'standard', apiModel, apiVersion) => {
           setUserApiKey(newKey);
           setUserApiMode(apiMode);
           setUserApiModel(apiModel);
+          setUserApiVersion(apiVersion);
           setGenerationError(null);
         }}
         onClearKey={() => {
           setUserApiKey(null);
           setUserApiMode('standard');
           setUserApiModel(undefined);
+          setUserApiVersion(undefined);
         }}
         onClose={() => setIsGeminiKeyModalOpen(false)}
       />

@@ -12,7 +12,12 @@ import {
 
 interface GeminiKeyModalProps {
   currentMaskedKey: string | null;
-  onSaveKey: (apiKey: string, apiMode?: 'standard' | 'vertex', apiModel?: string) => void;
+  onSaveKey: (
+    apiKey: string,
+    apiMode?: 'standard' | 'vertex',
+    apiModel?: string,
+    apiVersion?: 'default' | 'v1beta'
+  ) => void;
   onClearKey: () => void;
   onClose: () => void;
 }
@@ -28,10 +33,12 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
   const [verifyBeforeSave, setVerifyBeforeSave] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [enableApiUrl, setEnableApiUrl] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setEnableApiUrl(null);
 
     const cleaned = apiKey.replace(/[\s\u200B-\u200D\uFEFF]/g, '');
     if (cleaned.length < 10 || cleaned.length > 512 || !/^[\x21-\x7E]+$/.test(cleaned)) {
@@ -42,7 +49,7 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
     }
 
     if (!verifyBeforeSave) {
-      onSaveKey(cleaned, cleaned.startsWith('AQ.') ? 'vertex' : 'standard');
+      onSaveKey(cleaned, 'standard', undefined, 'v1beta');
       onClose();
       return;
     }
@@ -63,6 +70,9 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
           setError(`Không thể kết nối máy chủ API (HTTP ${res.status}). Vui lòng thử lại.`);
         } else {
           setError(data.error || 'Gemini API Key không hợp lệ. Vui lòng kiểm tra lại.');
+          if (typeof data.enableApiUrl === 'string' && data.enableApiUrl.startsWith('https://')) {
+            setEnableApiUrl(data.enableApiUrl);
+          }
         }
         return;
       }
@@ -70,7 +80,8 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
       onSaveKey(
         cleaned,
         data.mode === 'vertex' ? 'vertex' : 'standard',
-        typeof data.model === 'string' ? data.model : undefined
+        typeof data.model === 'string' ? data.model : undefined,
+        data.apiVersion === 'v1beta' ? 'v1beta' : 'default'
       );
       onClose();
     } catch {
@@ -188,8 +199,30 @@ const GeminiKeyModal: React.FC<GeminiKeyModalProps> = ({
             </label>
 
             {error && (
-              <div className="text-sm text-red-700 bg-red-50 p-3 rounded-lg border border-red-200">
-                {error}
+              <div className="text-sm text-red-700 bg-red-50 p-3 rounded-lg border border-red-200 space-y-2.5">
+                <div>{error}</div>
+                {enableApiUrl && (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <a
+                      href={enableApiUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg transition"
+                    >
+                      <span>Mở Google Cloud để bật API cho Project này (1 chạm)</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 hover:bg-blue-50 rounded-lg transition"
+                    >
+                      <span>Hoặc tạo Gemini API Key miễn phí tại Google AI Studio</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  </div>
+                )}
               </div>
             )}
 
