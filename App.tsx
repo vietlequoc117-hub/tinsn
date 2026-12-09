@@ -63,7 +63,7 @@ const maskApiKeyDisplay = (apiKey: string): string => {
   return `${apiKey.slice(0, 6)}••••••${apiKey.slice(-4)}`;
 };
 
-const callGeminiApi = async (
+const callGeminiApiOnce = async (
   endpoint: '/api/gemini/generate' | '/api/gemini/translate',
   prompt: string,
   userApiKey: string,
@@ -153,6 +153,33 @@ const callGeminiApi = async (
 
   const payload = await response.json().catch(() => null);
   return typeof payload?.text === 'string' ? payload.text : '';
+};
+
+const callGeminiApi = async (
+  endpoint: '/api/gemini/generate' | '/api/gemini/translate',
+  prompt: string,
+  userApiKey: string,
+  apiMode: 'standard' | 'vertex' = 'standard',
+  apiModel?: string,
+  apiVersion?: 'default' | 'v1beta',
+  onStatus?: (message: string) => void
+): Promise<string> => {
+  try {
+    return await callGeminiApiOnce(endpoint, prompt, userApiKey, apiMode, apiModel, apiVersion);
+  } catch (error) {
+    const apiErr = error as ApiRequestError;
+    const isTransient =
+      apiErr?.status === 503 ||
+      apiErr?.status === 504 ||
+      apiErr?.code === 'SERVICE_UNAVAILABLE' ||
+      apiErr?.code === 'TIMEOUT';
+    if (!isTransient) {
+      throw error;
+    }
+    onStatus?.('Dịch vụ Gemini đang bận, hệ thống đang tự động thử lại...');
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    return await callGeminiApiOnce(endpoint, prompt, userApiKey, apiMode, apiModel, apiVersion);
+  }
 };
 
 const App: React.FC = () => {
@@ -1536,7 +1563,15 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
             : `Đang tạo đề ${i + 1}/${numberOfTestsToGenerate}...`
         );
         const tfPlan = generateDynamicTfPlan(i, numTfQuestions);
-        const responseText = await callGeminiApi('/api/gemini/generate', getPromptForVersion(i, tfPlan), userApiKey, userApiMode, userApiModel, userApiVersion);
+        const responseText = await callGeminiApi(
+          '/api/gemini/generate',
+          getPromptForVersion(i, tfPlan),
+          userApiKey,
+          userApiMode,
+          userApiModel,
+          userApiVersion,
+          (msg) => setGenerationProgress(msg)
+        );
 
         // 1. Trích xuất bảng đáp án từ khối JSON nếu có
         let parsedKey: ParsedAnswers | null = null;
@@ -1608,6 +1643,7 @@ Hãy bắt đầu tạo mã HTML hoàn chỉnh và khối json_answers cho ${isE
         generatedKeys.push(parsedKey);
 
         if (isBilingualMode) {
+          await delay(1000);
           setGenerationProgress(`Đang tạo đề song ngữ ${i + 1}/${numberOfTestsToGenerate} (Tiếng Anh)...`);
           const translatedEnHtml = await translateExamHtml(cleanHtml, 'en');
           generatedEnglishContents.push(translatedEnHtml);
@@ -1678,7 +1714,15 @@ ${sourceContent}`;
       err.code = 'USER_API_KEY_REQUIRED';
       throw err;
     }
-    const responseText = await callGeminiApi('/api/gemini/translate', translationPrompt, userApiKey, userApiMode, userApiModel, userApiVersion);
+    const responseText = await callGeminiApi(
+      '/api/gemini/translate',
+      translationPrompt,
+      userApiKey,
+      userApiMode,
+      userApiModel,
+      userApiVersion,
+      (msg) => setGenerationProgress(msg)
+    );
 
     let cleanTranslatedHtml = (responseText || "")
       .replace(/```json_answers[\s\S]*?```/gi, '')

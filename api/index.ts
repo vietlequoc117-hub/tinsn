@@ -385,6 +385,7 @@ async function openGeminiStream(
 ) {
   const routes = buildProbeRoutes(preferredMode, preferredModel, preferredApiVersion);
   let lastError: unknown = null;
+  let transientError: unknown = null;
   let standardAuthError: unknown = null;
 
   for (let i = 0; i < routes.length; i++) {
@@ -408,12 +409,22 @@ async function openGeminiStream(
         attempts++;
 
         if (isRetryableTransientError(error) && attempts < MAX_ATTEMPTS) {
-          await delay(1500);
+          await delay(1000);
           continue;
         }
 
         if (isRetryableTransientError(error)) {
-          throw error;
+          // Record the overload/rate-limit error and immediately fail over to the NEXT distinct model
+          // on the SAME mode (each Gemini model has its own capacity & rate-limit pool).
+          if (!transientError) transientError = error;
+          const nextModelIdx = routes.findIndex(
+            (r, idx) => idx > i && r.mode === route.mode && r.model !== route.model
+          );
+          if (nextModelIdx === -1) {
+            throw transientError;
+          }
+          i = nextModelIdx - 1;
+          break;
         }
 
         if (isStrictAuthOrKeyError(error)) {
@@ -423,7 +434,7 @@ async function openGeminiStream(
           // Skip remaining models on this failing mode and switch to the alternate mode
           const nextModeIdx = routes.findIndex((r, idx) => idx > i && r.mode !== route.mode);
           if (nextModeIdx === -1) {
-            throw error;
+            throw transientError ?? error;
           }
           i = nextModeIdx - 1;
           break;
@@ -438,7 +449,7 @@ async function openGeminiStream(
     }
   }
 
-  throw lastError ?? standardAuthError ?? new Error('Không thể khởi tạo luồng phản hồi từ Gemini.');
+  throw transientError ?? lastError ?? standardAuthError ?? new Error('Không thể khởi tạo luồng phản hồi từ Gemini.');
 }
 
 async function handleGeminiStreamRequest(
@@ -552,6 +563,7 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
 
   let standardError: unknown = null;
   let vertexError: unknown = null;
+  let transientError: unknown = null;
   let lastError: unknown = null;
 
   for (let i = 0; i < routes.length; i++) {
@@ -577,14 +589,23 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
       if (route.mode === 'standard' && !standardError) standardError = error;
       if (route.mode === 'vertex' && !vertexError) vertexError = error;
 
-      // Quota/rate-limit or transient server error proves the key & endpoint are valid; return that directly
+      // If this model is temporarily overloaded (503) or rate-limited (429), immediately try
+      // the next distinct model on the same mode before returning a transient error.
       if (isRetryableTransientError(error)) {
-        const classified = classifyPersonalGeminiError(error, userApiKey);
-        res.status(classified.status).json({
-          error: classified.message,
-          code: classified.code,
-        });
-        return;
+        if (!transientError) transientError = error;
+        const nextModelIdx = routes.findIndex(
+          (r, idx) => idx > i && r.mode === route.mode && r.model !== route.model
+        );
+        if (nextModelIdx === -1) {
+          const classified = classifyPersonalGeminiError(transientError, userApiKey);
+          res.status(classified.status).json({
+            error: classified.message,
+            code: classified.code,
+          });
+          return;
+        }
+        i = nextModelIdx - 1;
+        continue;
       }
 
       // If auth/key is rejected on this mode, skip other models on the same mode and try the alternate mode
@@ -604,11 +625,13 @@ app.post('/api/gemini/verify', async (req: Request, res: Response) => {
   const vertexMsg = vertexError ? extractRawErrorText(vertexError) : '';
   const standardMsg = standardError ? extractRawErrorText(standardError) : '';
   const chosenError =
-    extractSafeGoogleConsoleUrl(standardMsg)
-      ? standardError
-      : extractSafeGoogleConsoleUrl(vertexMsg)
-        ? vertexError
-        : standardError ?? vertexError ?? lastError;
+    transientError
+      ? transientError
+      : extractSafeGoogleConsoleUrl(standardMsg)
+        ? standardError
+        : extractSafeGoogleConsoleUrl(vertexMsg)
+          ? vertexError
+          : standardError ?? vertexError ?? lastError;
 
   const classified = classifyPersonalGeminiError(chosenError, userApiKey);
   res.status(classified.status).json({
